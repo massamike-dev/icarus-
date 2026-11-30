@@ -423,11 +423,24 @@ class MainActivity : AppCompatActivity() {
         }
         loadDialog = AlertDialog.Builder(this)
             .setTitle(if (cloud) "Cloud UI unavailable" else "Bundled UI unavailable")
-            .setMessage(if (cloud) "Check your connection or explicitly switch back to the on-device assistant. No request was retried in another mode."
+            .setMessage(if (cloud) "The account page could not load. You can retry or keep using Icarus on this phone."
                 else "The offline interface could not load. Reinstall a build containing the bundled web assets. Native hands-free commands remain available.")
             .setPositiveButton("Retry") { _, _ -> loadIcarus() }
             .apply { if (cloud) setNeutralButton("Use on-device") { _, _ -> RuntimeMode.set(this@MainActivity, RuntimeMode.LOCAL); loadIcarus() } }
-            .setNegativeButton("Close", null)
+            .apply {
+                if (cloud && !BuildConfig.PRIVATE_TEST) {
+                    setNegativeButton("Open account in browser") { _, _ ->
+                        RuntimeMode.set(this@MainActivity, RuntimeMode.LOCAL)
+                        loadIcarus()
+                        val accountPage = Uri.parse("https://icarusassistant.base44.app/login")
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, accountPage))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(this@MainActivity, "Open icarusassistant.base44.app/login in a browser.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } else setNegativeButton("Close", null)
+            }
             .show()
     }
 
