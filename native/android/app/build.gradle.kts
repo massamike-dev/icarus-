@@ -26,13 +26,14 @@ android {
         applicationId = "com.icarusalmighty.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 56
-        versionName = "1.6.25"
+        versionCode = 57
+        versionName = "1.6.26"
         manifestPlaceholders["mwdat_application_id"] = metaApplicationId
         manifestPlaceholders["mwdat_client_token"] = metaClientToken
         manifestPlaceholders["icarus_link_scheme"] = "icarus"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "ICARUS_WEB_URL", javaString(webUrl))
+        buildConfigField("String", "ICARUS_UI_URL", javaString("https://icarusassistant.base44.app"))
         buildConfigField("boolean", "PRIVATE_TEST", "false")
         buildConfigField("String", "ICARUS_LINK_SCHEME", javaString("icarus"))
         buildConfigField("String", "UPDATE_NOTES_URL", "\"https://raw.githubusercontent.com/massamike-dev/icarus-/main/public/android-update-v2.json\"")
@@ -68,6 +69,7 @@ android {
             matchingFallbacks += listOf("release")
             manifestPlaceholders["icarus_link_scheme"] = "icarus-test"
             buildConfigField("String", "ICARUS_WEB_URL", javaString(testWebUrl))
+            buildConfigField("String", "ICARUS_UI_URL", javaString(testWebUrl))
             buildConfigField("boolean", "PRIVATE_TEST", "true")
             buildConfigField("String", "ICARUS_LINK_SCHEME", javaString("icarus-test"))
             // There is intentionally no public update feed for private installs.
@@ -125,7 +127,7 @@ val validatePrivateTestConfiguration = tasks.register("validatePrivateTestConfig
         val endpoint = runCatching { URI(testWebUrl) }.getOrNull()
         val productionHost = runCatching { URI(webUrl).host?.lowercase() }.getOrNull()
         val forbiddenHosts = setOf(
-            "icarusassistant.com", "www.icarusassistant.com", "icarus-assistant.onrender.com",
+            "icarusassistant.com", "www.icarusassistant.com", "icarus-assistant.onrender.com", "icarusassistant.base44.app",
             productionHost,
         )
         check(endpoint != null && endpoint.scheme.equals("https", ignoreCase = true) &&
