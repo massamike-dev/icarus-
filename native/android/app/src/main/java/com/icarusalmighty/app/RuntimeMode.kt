@@ -30,7 +30,7 @@ object RuntimeMode {
         WakeWordService.cancelTurn()
     }
 
-    fun cloudOrigin(): String? = TrustedWebPolicy.originRule(BuildConfig.ICARUS_WEB_URL)
+    fun cloudOrigin(): String? = TrustedWebPolicy.originRule(BuildConfig.ICARUS_UI_URL)
         ?.takeUnless { it == LOCAL_ORIGIN }
 
     fun activeUrl(context: Context): String = if (current(context) == CLOUD) cloudOrigin().orEmpty() else LOCAL_URL

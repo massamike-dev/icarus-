@@ -213,7 +213,7 @@ jobs:
               "downloadUrl": os.environ["APK_URL"],
               "sha256": os.environ["SHA256"],
               "patchNotes": [
-                  "Little Light is the default companion. Choose Lil Icarus in Settings. A short tone signals command microphone readiness."
+                  "Sign in opens the published Icarus dashboard. If the cloud host cannot be reached, Android reopens the on-device assistant."
               ]
           }
 

@@ -21,6 +21,12 @@ class BuildIsolationTest {
         }
     }
 
+    @Test fun cloudScreenUsesItsOwnPublishedOrigin() {
+        val expected = if (BuildConfig.PRIVATE_TEST) BuildConfig.ICARUS_WEB_URL else "https://icarusassistant.base44.app"
+        assertEquals(TrustedWebPolicy.originRule(expected), RuntimeMode.cloudOrigin())
+        if (BuildConfig.PRIVATE_TEST) assertFalse(RuntimeMode.cloudOrigin() == "https://icarusassistant.base44.app")
+    }
+
     @Test fun privateBuildHasNoPublicUpdateFeed() {
         if (BuildConfig.PRIVATE_TEST) assertEquals("", BuildConfig.UPDATE_NOTES_URL)
         else assertTrue(BuildConfig.UPDATE_NOTES_URL.startsWith("https://"))
