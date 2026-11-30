@@ -213,7 +213,7 @@ jobs:
               "downloadUrl": os.environ["APK_URL"],
               "sha256": os.environ["SHA256"],
               "patchNotes": [
-                  "Sign in opens the published Icarus dashboard. If the cloud host cannot be reached, Android reopens the on-device assistant."
+                  "Little Light’s portrait now fades into the background on Home and in the companion dock. Sign in opens the published Icarus dashboard."
               ]
           }
 

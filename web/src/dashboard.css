@@ -199,3 +199,9 @@ html { font-family: var(--font-body); background: var(--ink); scrollbar-color: v
 .dashboard-account{display:flex;align-items:flex-end;flex-direction:column;gap:5px}.dashboard-signin{border:0;background:transparent;color:#f4d38d;padding:5px 2px;text-decoration:underline;text-underline-offset:3px;font-size:12px;min-height:32px}.dashboard-signin:focus-visible{outline:2px solid #f4d38d;outline-offset:2px}.profile[aria-label="Sign in to ICARUS"]{width:auto;min-width:70px;padding:0 12px;border-radius:22px;white-space:nowrap}
 
 .icarus-companion[data-phase="listening"] .companion-poster { filter: drop-shadow(0 0 10px #70d6ff); }
+
+/* Match the mask to the contained square artwork even in a wide Home scene. */
+.icarus-companion .little-light-portrait {
+  -webkit-mask: radial-gradient(circle closest-side at 50% 46%, #000 0 85%, transparent 100%) center / contain no-repeat;
+  mask: radial-gradient(circle closest-side at 50% 46%, #000 0 85%, transparent 100%) center / contain no-repeat;
+}

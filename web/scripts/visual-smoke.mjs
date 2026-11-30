@@ -36,6 +36,8 @@ async function setup(width,height,{native=true,reduced=false}={}){
  await page.goto(origin+'/assets/web/index.html');await page.locator('#dashboard-title').waitFor();
  await page.locator('.companion-poster').evaluate(image=>image.decode());
  assert.match(await page.locator('.companion-poster').getAttribute('src'),/little-light.webp$/);
+ const mask=await page.locator('.little-light-portrait').evaluate(image=>getComputedStyle(image).maskImage);
+ assert.match(mask,/radial-gradient/,'Little Light must blend into the scene');
  const art=await page.locator('.companion-figure').evaluate(figure=>{const image=figure.querySelector('img');const a=figure.getBoundingClientRect(),b=image.getBoundingClientRect();return{figure:{top:a.top,bottom:a.bottom,height:a.height},image:{top:b.top,bottom:b.bottom,height:b.height}};});
  assert.ok(art.image.top>=art.figure.top-1&&art.image.bottom<=art.figure.bottom+1,'The full gold character must fit inside its scene without clipping');
  return{context,page};
