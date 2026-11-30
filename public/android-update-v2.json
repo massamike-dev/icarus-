@@ -1,14 +1,11 @@
 {
-  "versionCode": 53,
-  "versionName": "1.6.22",
+  "versionCode": 54,
+  "versionName": "1.6.23",
   "releaseDate": "2026-11-30",
-  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.22-test/ICARUS-latest.apk",
-  "sha256": "2b883396f928357eae6c37d5ee574fc638b343ee1c0f60c2967dadc8a574bb97",
+  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.23-test/ICARUS-latest.apk",
+  "sha256": "c05289d83eadf805a9cb712499371b89f77475ac39f2c0504dfcec86a812c530",
   "patchNotes": [
-    "Added quarterly Premium billing support alongside monthly and annual plans.",
-    "Premium developer grants remain server-controlled and separate from Google Play purchases.",
-    "Driving Mode continues to use phone GPS for live speed and heading with optional OBD enrichment.",
-    "Phone and bundled XREAL HUDs continue to share one live telemetry session.",
-    "Google Maps and Waze route guidance remains available through the notification-access bridge."
+    "The Home dashboard shows when the microphone is ready, listening, or off.",
+    "Ask what time it is to hear the phone clock in local or cloud mode."
   ]
 }
