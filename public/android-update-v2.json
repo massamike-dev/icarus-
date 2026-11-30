@@ -1,11 +1,10 @@
 {
-  "versionCode": 54,
-  "versionName": "1.6.23",
+  "versionCode": 55,
+  "versionName": "1.6.24",
   "releaseDate": "2026-11-30",
-  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.23-test/ICARUS-latest.apk",
-  "sha256": "c05289d83eadf805a9cb712499371b89f77475ac39f2c0504dfcec86a812c530",
+  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.24-test/ICARUS-latest.apk",
+  "sha256": "0236495b536c605b5a7f1060b3be13705f97cdc1e02d0029fc4fd6b4d14b8c0c",
   "patchNotes": [
-    "The Home dashboard shows when the microphone is ready, listening, or off.",
-    "Ask what time it is to hear the phone clock in local or cloud mode."
+    "Detailed voice diagnostics and testing instructions are restricted to the configured owner account."
   ]
 }
