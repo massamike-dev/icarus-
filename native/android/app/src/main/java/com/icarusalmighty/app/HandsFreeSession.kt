@@ -107,7 +107,7 @@ class HandsFreeSession(
         if (!RuntimeMode.isCurrent(runtimeGeneration)) { finish(); return }
         stopCapture()
         val captureId = captures.start()
-        transition(if (pending == null) "CAPTURING" else "AWAITING_CONFIRMATION", 20000)
+        transition("STARTING_CAPTURE", 20000)
         runCatching {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 captureFailed(captureId, "Android speech recognition is unavailable. Enable or install a speech recognition service.")
@@ -116,7 +116,15 @@ class HandsFreeSession(
             val r = SpeechRecognizer.createSpeechRecognizer(context)
             recognizer = r
             r.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) = Unit
+                override fun onReadyForSpeech(p: Bundle?) {
+                    if (closed || recognizer !== r || phase != "STARTING_CAPTURE") return
+                    transition(if (pending == null) "CAPTURING" else "AWAITING_CONFIRMATION", 20000)
+                    runCatching {
+                        val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 35)
+                        handler.postDelayed({ tone.release() }, 180)
+                        tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 70)
+                    }
+                }
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(v: Float) = Unit
                 override fun onBufferReceived(b: ByteArray?) = Unit
@@ -572,7 +580,7 @@ class HandsFreeSession(
     private fun timedOut() {
         when (phase) {
             "INITIALIZING_VOICE" -> speechFailed("Android speech output did not initialize within 15 seconds. Check text-to-speech settings.")
-            "CAPTURING", "AWAITING_CONFIRMATION" -> {
+            "STARTING_CAPTURE", "CAPTURING", "AWAITING_CONFIRMATION" -> {
                 stopCapture()
                 cancelPending("Confirmation timed out; the action was not executed.")
                 onError("Android speech recognition did not return a result within 20 seconds.")

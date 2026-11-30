@@ -213,7 +213,7 @@ jobs:
               "downloadUrl": os.environ["APK_URL"],
               "sha256": os.environ["SHA256"],
               "patchNotes": [
-                  "Detailed voice diagnostics and testing instructions are restricted to the configured owner account."
+                  "Little Light is the default companion. Choose Lil Icarus in Settings. A short tone signals command microphone readiness."
               ]
           }
 

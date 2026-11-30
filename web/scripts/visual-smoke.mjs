@@ -35,6 +35,7 @@ async function setup(width,height,{native=true,reduced=false}={}){
  page.on('pageerror',error=>report.consoleErrors.push(String(error)));
  await page.goto(origin+'/assets/web/index.html');await page.locator('#dashboard-title').waitFor();
  await page.locator('.companion-poster').evaluate(image=>image.decode());
+ assert.match(await page.locator('.companion-poster').getAttribute('src'),/little-light.webp$/);
  const art=await page.locator('.companion-figure').evaluate(figure=>{const image=figure.querySelector('img');const a=figure.getBoundingClientRect(),b=image.getBoundingClientRect();return{figure:{top:a.top,bottom:a.bottom,height:a.height},image:{top:b.top,bottom:b.bottom,height:b.height}};});
  assert.ok(art.image.top>=art.figure.top-1&&art.image.bottom<=art.figure.bottom+1,'The full gold character must fit inside its scene without clipping');
  return{context,page};
@@ -106,8 +107,9 @@ try{
  await shot(page,'settings-393x852');
  await page.getByRole('group',{name:'Jump to settings'}).getByRole('button',{name:'Intelligence',exact:true}).click();
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'intelligence-mode-title');
- await page.getByRole('button',{name:'Check voice status',exact:true}).evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
- const statusBounds=await page.getByRole('button',{name:'Check voice status',exact:true}).boundingBox();const dockBounds=await page.locator('.companion-floating').boundingBox();assert.ok(statusBounds.y+statusBounds.height<dockBounds.y,'Scrolled Settings controls must clear the mobile dock');await shot(page,'settings-voice-controls-393x852',{top:false});
+ assert.equal(await page.getByRole('button',{name:'Check voice status',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Stop listening',exact:true}).evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+ const statusBounds=await page.getByRole('button',{name:'Stop listening',exact:true}).boundingBox();const dockBounds=await page.locator('.companion-floating').boundingBox();assert.ok(statusBounds.y+statusBounds.height<dockBounds.y,'Scrolled Settings controls must clear the mobile dock');await shot(page,'settings-voice-controls-393x852',{top:false});
  await noOverflow(page,'393px Settings');
  await page.getByRole('button',{name:'Home',exact:true}).click();
  await page.locator('.dashboard-tools summary').click();
