@@ -2,6 +2,13 @@ package com.icarusalmighty.app
 import org.junit.Assert.*
 import org.junit.Test
 class HandsFreeCommandsTest {
+    @Test fun answersLocalTimeQuestions() {
+        for (phrase in listOf("What time is it?", "what’s the time", "Tell me the time.")) {
+            assertEquals(HandsFreeCommands.Command("get_time"), HandsFreeCommands.parse(phrase))
+        }
+        assertNull(HandsFreeCommands.parse("What time is it in London?"))
+    }
+
     @Test fun parsesOfflineDeviceActions() {
         assertEquals(HandsFreeCommands.Command("make_call", "Trisha"), HandsFreeCommands.parse("Call Trisha"))
         assertEquals(HandsFreeCommands.Command("set_timer", "120"), HandsFreeCommands.parse("set a timer for 2 minutes"))

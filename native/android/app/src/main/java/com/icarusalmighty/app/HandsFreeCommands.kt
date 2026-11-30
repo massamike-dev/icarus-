@@ -17,6 +17,10 @@ object HandsFreeCommands {
         // Android Home backgrounds the foreground app; this never force-stops a package.
         if (t.startsWith("close ") && t.length > 6) return Command("close_app", normalized.drop(6).trim())
         if (t == "force stop" || t == "force-stop" || t.startsWith("force stop ") || t.startsWith("force-stop ")) return Command("unsupported_force_stop")
+        val timeQuestion = t.trimEnd('?').replace('’', '\'')
+        if (timeQuestion in setOf("what time is it", "what's the time", "what is the time", "tell me the time")) {
+            return Command("get_time")
+        }
         if (t in setOf("battery", "battery level", "what's my battery", "what is my battery level")) return Command("get_battery")
         Regex("(?:turn (on|off) (?:the )?(?:flashlight|torch)|(?:flashlight|torch) (on|off))").matchEntire(t)?.let {
             return Command("toggle_flashlight", it.groupValues[1].ifBlank { it.groupValues[2] })
