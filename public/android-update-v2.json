@@ -1,10 +1,10 @@
 {
-  "versionCode": 57,
-  "versionName": "1.6.26",
+  "versionCode": 58,
+  "versionName": "1.6.27",
   "releaseDate": "2026-11-30",
-  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.26-test/ICARUS-latest.apk",
-  "sha256": "11dfa5ea998d66af9dd31e02235a6ee9542cfc558a5ca13b125e88d88ee3dbe9",
+  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.27-test/ICARUS-latest.apk",
+  "sha256": "d2a41c4be6ba20f93b0f2899fff378d4546b142c54908443fe908879cafa8f0b",
   "patchNotes": [
-    "Sign in opens the published Icarus dashboard. If the cloud host cannot be reached, Android reopens the on-device assistant."
+    "Little Light\u2019s portrait now fades into the background on Home and in the companion dock. Sign in opens the published Icarus dashboard."
   ]
 }
