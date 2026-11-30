@@ -1,4 +1,4 @@
-import {createHandler} from './app.js';
+import {createHandler,voiceDiagnosticsAccess} from './app.js';
 import {authenticateToken} from './auth.js';
 import {isPrivateTester,privateSessionSecret,privateTestConfig} from './private-test.js';
 import {createPlayBilling,billingBody} from './play-billing.js';
@@ -32,7 +32,7 @@ export function createBillingHandler({store,env=process.env,fetchImpl=fetch,...o
         await store.update(d=>{d.playPurchases=(d.playPurchases||[]).map(p=>p.userId===user.id?{id:p.id,deleted:true,expiresAt:0}:p);});
         return original(req,res);
       }
-      if(path==='/api/me'&&req.method==='GET')return json(res,200,{user:{id:user.id,email:user.email,name:user.name,entitlement:await billing.entitlement(user)}});
+      if(path==='/api/me'&&req.method==='GET')return json(res,200,{user:{id:user.id,email:user.email,name:user.name,...voiceDiagnosticsAccess(user,env),entitlement:await billing.entitlement(user)}});
       if(path==='/api/entitlement'&&req.method==='GET')return json(res,200,{entitlement:await billing.entitlement(user)});
       if(path==='/api/billing/config'&&req.method==='GET'){
         const config=await billing.configuration(user);config.benefits=[...premiumFeatures(env)].map(id=>PREMIUM_FEATURE_LABELS[id]);

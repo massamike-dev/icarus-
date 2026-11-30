@@ -15,7 +15,8 @@ export class ScreenBoundary extends React.Component {
   }
 }
 
-export function VoiceControls() {
+export function VoiceControls({user}) {
+  const ownerDiagnostics = !isLocalMode() && user?.voiceDiagnostics === true;
   const [available,setAvailable]=useState(Boolean(getNativeTransport()));
   const [message,setMessage]=useState('');
   const [busy,setBusy]=useState(false);
@@ -37,7 +38,7 @@ export function VoiceControls() {
         if(pending.current&&value?.requestId===pending.current) {
           clearTimeout(timeout.current);pending.current=null;setBusy(false);
           const success=value.ok===true&&!value.error;
-          setMessage(success?(pendingAction.current==='start_voice_turn'?'Voice turn requested. Wait for ICARUS to acknowledge, then say your command.':'Request received by Android. Check the voice status below.'):(typeof value.message==='string'?value.message:'Android could not confirm the request. Check app permissions and the ICARUS notification before retrying.'));
+          setMessage(success?(pendingAction.current==='start_voice_turn'?'Voice turn requested. Wait for ICARUS to acknowledge, then say your command.':'Request received by Android.'):(typeof value.message==='string'?value.message:'Android could not confirm the request. Check app permissions and the ICARUS notification before retrying.'));
           pendingAction.current=null;refreshStatus();
         }
       } catch { /* Uncorrelated malformed responses cannot settle this request. */ }
@@ -73,12 +74,12 @@ export function VoiceControls() {
       <button className="secondary" disabled={!available||busy} onClick={()=>send('wake_word',{enabled:false})}>Stop listening</button>
       <button className="secondary" disabled={!available||busy} onClick={()=>send('stop_speaking')}>Stop speaking</button>
       <button className="secondary" disabled={!available||busy||status?.wakeWord?.talkNowSupported!==true} onClick={()=>send('start_voice_turn')}>Talk now</button>
-      <button className="secondary" disabled={!available||busy} onClick={check}>Check voice status</button>
+      {ownerDiagnostics && <button className="secondary" disabled={!available||busy} onClick={check}>Check voice status</button>}
     </div>
     <p className="settings-status" role="status">{message}</p>
-    {available&&<p className="voice-test-help">Enable hands-free, then try Talk now and say “battery.” This checks command capture and speech without waiting for the wake phrase. Stop listening in the regular ICARUS app while testing ICARUS Test.</p>}
-    {available&&status&&status.wakeWord?.talkNowSupported!==true&&<p>Install the updated ICARUS Test build to use Talk now and full microphone diagnostics.</p>}
-    {status&&<dl className="voice-diagnostics" aria-label="Voice diagnostics">{voiceDiagnosticRows(status).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
+    {ownerDiagnostics&&available&&<p className="voice-test-help">Enable hands-free, then try Talk now and say “battery.” This checks command capture and speech without waiting for the wake phrase. Stop listening in the regular ICARUS app while testing ICARUS Test.</p>}
+    {ownerDiagnostics&&available&&status&&status.wakeWord?.talkNowSupported!==true&&<p>Install the updated ICARUS Test build to use Talk now and full microphone diagnostics.</p>}
+    {ownerDiagnostics&&status&&<dl className="voice-diagnostics" aria-label="Voice diagnostics">{voiceDiagnosticRows(status).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
     <dialog ref={dialog} className="settings-dialog" aria-labelledby="voice-consent-title" aria-describedby="voice-consent-description">
       <h2 id="voice-consent-title">Enable hands-free listening?</h2>
       <p id="voice-consent-description">ICARUS listens locally for “Hey ICARUS” in the background. Commands after wake may use Android speech recognition. On-device mode keeps AI interpretation local; optional cloud mode uses the configured server and AI provider. You can stop listening here or from the ICARUS notification.</p>
@@ -97,7 +98,7 @@ export function Settings({user,onSignOut}) {
         heading?.scrollIntoView({block:'start'});
       }}>{label}</button>)}
     </div>
-    <DevicePreferences><VoiceControls/></DevicePreferences>
+    <DevicePreferences><VoiceControls user={user}/></DevicePreferences>
     {!isLocalMode()&&<section className="settings-section" aria-labelledby="account-settings"><h2 id="account-settings">Your account</h2><p>{user.name}</p><p className="account-email">{user.email}</p><button className="secondary" onClick={onSignOut}>Sign out</button></section>}
     <ReleaseNotes/>
     <section className="settings-section" aria-labelledby="privacy-settings"><h2 id="privacy-settings" tabIndex={-1}>Privacy & support</h2><div className="settings-links"><a href={isLocalMode()?"/assets/web/index.html?view=privacy":"/privacy-policy"}>Privacy policy</a><a href="mailto:wennigworks@gmail.com">Contact support</a>{!isLocalMode()&&<a href="/account-deletion">Account deletion options</a>}</div></section>

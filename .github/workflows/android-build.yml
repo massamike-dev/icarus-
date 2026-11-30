@@ -213,8 +213,7 @@ jobs:
               "downloadUrl": os.environ["APK_URL"],
               "sha256": os.environ["SHA256"],
               "patchNotes": [
-                  "The Home dashboard shows when the microphone is ready, listening, or off.",
-                  "Ask what time it is to hear the phone clock in local or cloud mode."
+                  "Detailed voice diagnostics and testing instructions are restricted to the configured owner account."
               ]
           }
 
