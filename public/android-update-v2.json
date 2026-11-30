@@ -1,9 +1,9 @@
 {
-  "versionCode": 46,
-  "versionName": "1.6.15",
-  "releaseDate": "2026-10-07",
-  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.15-test/ICARUS-latest.apk",
-  "sha256": "215fe3d5b3b6e01fc2db2dba93d3c0f3fbd4d7eda9e3eed836a740c62a50f913",
+  "versionCode": 53,
+  "versionName": "1.6.22",
+  "releaseDate": "2026-11-30",
+  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.22-test/ICARUS-latest.apk",
+  "sha256": "2b883396f928357eae6c37d5ee574fc638b343ee1c0f60c2967dadc8a574bb97",
   "patchNotes": [
     "Added quarterly Premium billing support alongside monthly and annual plans.",
     "Premium developer grants remain server-controlled and separate from Google Play purchases.",
