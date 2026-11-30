@@ -106,8 +106,10 @@ try{
  await shot(page,'settings-393x852');
  await page.getByRole('group',{name:'Jump to settings'}).getByRole('button',{name:'Intelligence',exact:true}).click();
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'intelligence-mode-title');
- await page.getByRole('button',{name:'Check voice status',exact:true}).evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
- const statusBounds=await page.getByRole('button',{name:'Check voice status',exact:true}).boundingBox();const dockBounds=await page.locator('.companion-floating').boundingBox();assert.ok(statusBounds.y+statusBounds.height<dockBounds.y,'Scrolled Settings controls must clear the mobile dock');await shot(page,'settings-voice-controls-393x852',{top:false});
+ assert.equal(await page.getByRole('button',{name:'Check voice status',exact:true}).count(),0,'Offline users must not see owner diagnostics');
+ const voiceControl=page.getByRole('button',{name:'Stop listening',exact:true});
+ await voiceControl.evaluate(element=>element.scrollIntoView({block:'center',behavior:'instant'}));
+ const statusBounds=await voiceControl.boundingBox();const dockBounds=await page.locator('.companion-floating').boundingBox();assert.ok(statusBounds.y+statusBounds.height<dockBounds.y,'Scrolled Settings controls must clear the mobile dock');await shot(page,'settings-voice-controls-393x852',{top:false});
  await noOverflow(page,'393px Settings');
  await page.getByRole('button',{name:'Home',exact:true}).click();
  await page.locator('.dashboard-tools summary').click();

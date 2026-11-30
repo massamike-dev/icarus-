@@ -24,17 +24,16 @@ export function IntelligenceMode(){
     finally{lock.current=false;if(mounted.current)setBusy(false);}
   }
   return <section className="settings-section intelligence-mode" aria-labelledby="intelligence-mode-title">
-    <h2 id="intelligence-mode-title" tabIndex={-1}>Account & intelligence</h2>
-    <p>{local?'On-device core · No account or per-message AI payment required.':'Cloud workspace · Optional online intelligence and connected services.'}</p>
-    <p>Local Chat runs on this phone after a one-time model download (about 2.6 GB). Saved chats and Memory stay in this app’s device storage. Device controls retain Android permissions and action confirmations.</p>
-    <p>Offline voice capture depends on Android’s installed speech-recognition support. Navigation, connected services and downloads may still need internet.</p>
+    <h2 id="intelligence-mode-title" tabIndex={-1}>Your account</h2>
+    <p>{local?'Sign in to open your saved conversations.':'Your account is connected.'}</p>
     {runtime?<div className="settings-actions">{local?<button className="secondary" disabled={busy||runtime.cloudAvailable!==true} onClick={()=>{setReview(true);dialog.current.showModal();cancel.current.focus();}}>Sign in to ICARUS account</button>:<button className="primary" disabled={busy} onClick={()=>switchMode('local')}>Use free on-device core</button>}</div>:<p>{getNativeTransport()?'Update the Android app to use the bundled on-device core and mode switch.':'Install the Android app to use the free on-device core.'}</p>}
     {local&&runtime?.cloudAvailable===false&&<p>No cloud workspace is configured. The on-device core remains available.</p>}
+    <details><summary>Using Icarus offline</summary><p>Device controls work offline. For offline chat, download the local model (about 2.6 GB) while connected. Chats and memories created offline stay on this phone. Voice recognition depends on the speech support installed on your device.</p></details>
     {message&&<p role="status" className="settings-status">{message}</p>}
     <dialog ref={dialog} className="settings-dialog" aria-labelledby="cloud-mode-title" onCancel={()=>setReview(false)}>
-      <h2 id="cloud-mode-title">Sign in to your cloud account?</h2>
-      <p>Sign in with the account and workspace you used before to see its saved memories and chats. Cloud mode requires internet. New cloud messages and saved cloud Memory are processed by the configured server and AI provider; provider or membership charges may apply. Switching does not purchase anything.</p>
-      <p>Your local chats and Memory will remain on this phone and are not uploaded by switching. You can return to the free on-device core at any time.</p>
+      <h2 id="cloud-mode-title">Sign in to Icarus?</h2>
+      <p>Use your Icarus account to open your conversations and memories. Online messages are processed by the account service and AI provider.</p>
+      <p>Chats and memories created offline stay on this phone.</p>
       <div className="settings-actions"><button ref={cancel} className="secondary" onClick={()=>{setReview(false);dialog.current.close();}}>Stay on device</button><button className="primary" disabled={busy||!review} onClick={()=>{setReview(false);dialog.current.close();switchMode('cloud');}}>Continue to sign in</button></div>
     </dialog>
   </section>;

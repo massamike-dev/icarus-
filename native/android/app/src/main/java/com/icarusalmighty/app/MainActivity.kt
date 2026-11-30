@@ -4,6 +4,15 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 import android.net.Uri
 import android.media.AudioManager
 import android.media.ToneGenerator
@@ -49,6 +58,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var metaWearables: MetaWearablesController
     private lateinit var nativeBridge: IcarusNativeBridge
     private var pendingWakePermissionRequestId: String? = null
+    private val signInScope = MainScope()
     private var loadErrorShown = false
     private var pageGeneration = 0L
     private val requestPages = ConcurrentHashMap<String, Long>()
@@ -121,6 +131,11 @@ class MainActivity : AppCompatActivity() {
         setContentView(rootView)
         ViewCompat.requestApplyInsets(rootView)
         configureWebView()
+        if (!BuildConfig.PRIVATE_TEST && RuntimeMode.cloudOrigin() != null) {
+            val mode = if (internetAvailable()) RuntimeMode.CLOUD else RuntimeMode.LOCAL
+            if (RuntimeMode.current(this) != mode) RuntimeMode.set(this, mode)
+            networks.registerDefaultNetworkCallback(networkChanges)
+        }
         loadIcarus()
         ensureWakeListenerRunning()
         PlayUpdateManager.checkOnLaunch(this)
@@ -148,6 +163,10 @@ class MainActivity : AppCompatActivity() {
         commandRecognizer = null
         if (::nativeBridge.isInitialized) nativeBridge.close()
         if (::metaWearables.isInitialized) metaWearables.close()
+        if (!BuildConfig.PRIVATE_TEST && RuntimeMode.cloudOrigin() != null) {
+            networks.unregisterNetworkCallback(networkChanges)
+        }
+        signInScope.cancel()
         super.onDestroy()
     }
 
@@ -313,6 +332,25 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (payload.optString("action") == "google_sign_in") {
+            if (actionRequestId == null || BuildConfig.PRIVATE_TEST || RuntimeMode.current(this) != RuntimeMode.CLOUD || !isTrustedPage()) return
+            val clientId = payload.optJSONObject("arguments")?.optString("clientId").orEmpty()
+            signInScope.launch {
+                val result = JSONObject().put("requestId", actionRequestId)
+                try {
+                    val option = GetSignInWithGoogleOption.Builder(clientId).build()
+                    val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                    val credential = CredentialManager.create(this@MainActivity).getCredential(this@MainActivity, request).credential
+                    require(credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
+                    val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    result.put("ok", true).put("data", JSONObject().put("idToken", token))
+                } catch (e: Exception) {
+                    result.put("ok", false).put("message", "Google sign-in did not finish. Try again or use your Icarus account.")
+                }
+                dispatchNativeResult(result.toString())
+            }
+            return
+        }
         if (payload.optString("action") == "set_runtime_mode") {
             val requestId = payload.optString("requestId").ifBlank { null }
             val response = runCatching {
@@ -345,6 +383,26 @@ class MainActivity : AppCompatActivity() {
         runCatching { previous?.destroy() }
     }
 
+    private val networks by lazy { getSystemService(ConnectivityManager::class.java) }
+    private fun internetAvailable(): Boolean = networks.getNetworkCapabilities(networks.activeNetwork)
+        ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+
+    private val networkChanges = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: android.net.Network) = checkOffline()
+        override fun onCapabilitiesChanged(network: android.net.Network, caps: NetworkCapabilities) = checkOffline()
+        private fun checkOffline() {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed && RuntimeMode.current(this@MainActivity) == RuntimeMode.CLOUD && !internetAvailable()) {
+                    if (loadDialog?.isShowing == true) loadDialog?.dismiss()
+                    RuntimeMode.set(this@MainActivity, RuntimeMode.LOCAL)
+                    loadIcarus()
+                }
+            }
+        }
+    }
+
+    private var loadDialog: AlertDialog? = null
+
     private fun loadIcarus() {
         invalidatePage()
         loadErrorShown = false
@@ -358,13 +416,31 @@ class MainActivity : AppCompatActivity() {
         loadErrorShown = true
         if (splashView.parent != null) rootView.removeView(splashView)
         val cloud = RuntimeMode.current(this) == RuntimeMode.CLOUD
-        AlertDialog.Builder(this)
+        if (cloud && !BuildConfig.PRIVATE_TEST && !internetAvailable()) {
+            RuntimeMode.set(this, RuntimeMode.LOCAL)
+            loadIcarus()
+            return
+        }
+        loadDialog = AlertDialog.Builder(this)
             .setTitle(if (cloud) "Cloud UI unavailable" else "Bundled UI unavailable")
-            .setMessage(if (cloud) "Check your connection or explicitly switch back to the on-device assistant. No request was retried in another mode."
+            .setMessage(if (cloud) "The account page could not load. You can retry or keep using Icarus on this phone."
                 else "The offline interface could not load. Reinstall a build containing the bundled web assets. Native hands-free commands remain available.")
             .setPositiveButton("Retry") { _, _ -> loadIcarus() }
             .apply { if (cloud) setNeutralButton("Use on-device") { _, _ -> RuntimeMode.set(this@MainActivity, RuntimeMode.LOCAL); loadIcarus() } }
-            .setNegativeButton("Close", null)
+            .apply {
+                if (cloud && !BuildConfig.PRIVATE_TEST) {
+                    setNegativeButton("Open account in browser") { _, _ ->
+                        RuntimeMode.set(this@MainActivity, RuntimeMode.LOCAL)
+                        loadIcarus()
+                        val accountPage = Uri.parse("https://icarusassistant.base44.app/login")
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, accountPage))
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(this@MainActivity, "Open icarusassistant.base44.app/login in a browser.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                } else setNegativeButton("Close", null)
+            }
             .show()
     }
 
