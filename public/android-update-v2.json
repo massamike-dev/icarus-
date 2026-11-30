@@ -1,17 +1,14 @@
 {
-  "versionCode": 42,
-  "versionName": "1.6.11",
-  "releaseDate": "2026-09-19",
-  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.11-test/ICARUS-latest.apk",
-  "sha256": "0936b1cbea1e2bb93bb428d80092a58ac72d37f65a5685de2d4711d7bd44e054",
+  "versionCode": 46,
+  "versionName": "1.6.15",
+  "releaseDate": "2026-10-07",
+  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.15-test/ICARUS-latest.apk",
+  "sha256": "215fe3d5b3b6e01fc2db2dba93d3c0f3fbd4d7eda9e3eed836a740c62a50f913",
   "patchNotes": [
-    "Fixed installed Android apps incorrectly reporting Web mode and disabling voice controls.",
-    "Added reviewed Chat phone actions with clear Android results and exact target matching.",
-    "Connected cloud voice turns to the selected Chat conversation; temporary mode excludes saved history and Memory.",
-    "Added read-only web search with source links when supported by the configured provider.",
-    "Saved device-reported action outcomes and made completed or cancelled turn retries non-executable.",
-    "Fixed Settings navigation, reduced empty Chat space, and retained failed request drafts.",
-    "Hardened session changes and late callbacks so old replies cannot restore an abandoned conversation.",
-    "Failed result uploads can remain unconfirmed; offline voice commands are outside cloud history."
+    "Added quarterly Premium billing support alongside monthly and annual plans.",
+    "Premium developer grants remain server-controlled and separate from Google Play purchases.",
+    "Driving Mode continues to use phone GPS for live speed and heading with optional OBD enrichment.",
+    "Phone and bundled XREAL HUDs continue to share one live telemetry session.",
+    "Google Maps and Waze route guidance remains available through the notification-access bridge."
   ]
 }

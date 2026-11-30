@@ -40,7 +40,7 @@ class IcarusNativeBridge(
 ) {
     private val context: Context get() = activity
     private val obd = ObdManager(context)
-    private val localModel = LocalModelManager(context)
+    private val localModel = LocalModelManager.get(context)
     private val billing = PlayBillingManager(activity, resultDispatcher)
     private val speechHandler = Handler(Looper.getMainLooper())
     private var voiceOperation: VoiceOperation? = null
@@ -86,8 +86,10 @@ class IcarusNativeBridge(
 
         return try {
             when (action) {
+                "get_runtime_mode" -> ok(requestId, RuntimeMode.status(context))
                 "configure_voice_session" -> {
-                    VoiceSessionStore.configure(context, args)
+                    if (RuntimeMode.current(context) == RuntimeMode.CLOUD) VoiceSessionStore.configure(context, args)
+                    else VoiceSessionStore.clear(context)
                     ok(requestId)
                 }
                 "open_app" -> openApp(requestId, args)
@@ -137,7 +139,7 @@ class IcarusNativeBridge(
                 "download_local_model" -> ok(requestId, localModel.startDownload(args.optBoolean("wifiOnly", true)))
                 "delete_local_model" -> ok(requestId, localModel.deleteModel())
                 "local_chat" -> {
-                    localModel.generate(requestId, firstString(args, "prompt", "message", "text"), resultDispatcher)
+                    localModel.generate(requestId, firstString(args, "prompt", "message", "text"), resultDispatcher, args.optJSONArray("messages"), args.optString("memoryContext"))
                     ""
                 }
                 "interpret_command" -> {
@@ -148,6 +150,8 @@ class IcarusNativeBridge(
                 "obd_connect" -> obdConnect(requestId, args)
                 "obd_snapshot" -> obdSnapshot(requestId)
                 "obd_disconnect" -> obdDisconnect(requestId)
+                "open_motion_preview" -> launchForResult(requestId, Intent(context, com.icarusalmighty.app.driving.MotionPreviewActivity::class.java), JSONObject().put("opened", true))
+                "open_live_map" -> launchForResult(requestId, Intent(context, com.icarusalmighty.app.driving.LiveMapActivity::class.java), JSONObject().put("opened", true))
                 "open_driving_hud" -> openDrivingHud(requestId, args)
                 "open_navigation_access_settings" -> openNavigationAccessSettings(requestId)
                 "all_files_access_status" -> allFilesAccessStatus(requestId)
@@ -162,7 +166,9 @@ class IcarusNativeBridge(
         } catch (e: SecurityException) {
             error(requestId, "permission_required", e.message)
         } catch (e: Exception) {
-            error(requestId, "native_action_failed", e.message)
+            val code = e.message?.takeIf { it.startsWith("local_model_") }
+            if (code != null) error(requestId, code, LocalModelManager.errorMessage(code))
+            else error(requestId, "native_action_failed", e.message)
         }
     }
 
@@ -359,6 +365,7 @@ class IcarusNativeBridge(
                 args.optString("voiceName", previous.voiceName),
                 if (args.has("rate")) args.optDouble("rate", Double.NaN).toFloat() else previous.rate,
                 if (args.has("pitch")) args.optDouble("pitch", Double.NaN).toFloat() else previous.pitch,
+                args.optString("language", previous.language),
             )
         } catch (e: IllegalArgumentException) {
             return error(requestId, "invalid_voice_settings", e.message)
@@ -756,8 +763,8 @@ class IcarusNativeBridge(
             "get_voice_settings", "set_voice_settings", "preview_voice", "open_voice_settings", "open_app_settings", "bluetooth_audio", "list_bluetooth", "open_app", "toggle_flashlight",
             "set_volume", "set_brightness", "make_call", "send_sms", "take_photo", "set_alarm",
             "set_timer", "navigate_to", "get_battery", "obd_list", "obd_connect", "obd_snapshot",
-            "obd_disconnect", "open_driving_hud", "open_navigation_access_settings", "all_files_access_status", "open_all_files_access_settings", "find_videos", "compose_video_montage", "native_tts", "speak_text", "stop_speaking", "session_logout", "check_subscription", "subscribe", "check_update",
-            "local_model_status", "download_local_model", "delete_local_model", "local_chat", "interpret_command",
+            "obd_disconnect", "open_driving_hud", "open_live_map", "open_motion_preview", "open_navigation_access_settings", "all_files_access_status", "open_all_files_access_settings", "find_videos", "compose_video_montage", "native_tts", "speak_text", "stop_speaking", "session_logout", "check_subscription", "subscribe", "check_update",
+            "get_runtime_mode", "set_runtime_mode", "local_model_status", "download_local_model", "delete_local_model", "local_chat", "interpret_command",
             "meta_status", "meta_register", "meta_unregister", "meta_session_start", "meta_session_stop",
             "meta_capture_photo", "meta_display", "meta_audio_test", "meta_mock_enable", "meta_mock_disable",
             "xreal_status", "open_xreal_hud", "close_xreal_hud", "update_xreal_hud", "meta_xreal_status", "meta_xreal_launch", "meta_xreal_close", "meta_xreal_update"
@@ -770,6 +777,7 @@ class IcarusNativeBridge(
             .put("applicationId", BuildConfig.APPLICATION_ID)
             .put("privateTest", BuildConfig.PRIVATE_TEST)
             .put("actionProtocolVersion", 1)
+            .put("runtime", RuntimeMode.status(context))
             .put("allFilesAccess", JSONObject()
                 .put("supported", BuildConfig.PRIVATE_TEST && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
                 .put("granted", BuildConfig.PRIVATE_TEST && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager())

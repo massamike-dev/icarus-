@@ -10,20 +10,18 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 
 /** Opt-in native listener. One service owns the microphone and each command turn. */
 class WakeWordService : Service() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val recoveryPolicy = WakeRecoveryPolicy()
     private val engine: SherpaWakeWordEngine by lazy { SherpaWakeWordEngine(this) { message ->
         mainHandler.post {
             if (!stopping && session == null && !engine.diagnostics().optBoolean("engineRunning")) {
-                lastError = message
-                listenerState = "ERROR"
-                updateNotification(message)
-                stopping = true
-                stopSelf()
+                scheduleRecovery(message)
             }
         }
     } }
@@ -31,9 +29,13 @@ class WakeWordService : Service() {
     private var session: HandsFreeSession? = null
     private var generation = 0L
     private var armedAt = 0L
+    private var wakeEngineStartMs = 0L
+    private var wakeToTurnMs = -1L
     private var lastTurnAt = 0L
     private var lastTrigger = "none"
     private var lastNotification = ""
+    private var recoveryScheduled = false
+    private var nextRecoveryAt = 0L
     private var turnLock: PowerManager.WakeLock? = null
     private val monitor = object : Runnable {
         override fun run() {
@@ -49,12 +51,13 @@ class WakeWordService : Service() {
                         updateNotification("Android is silencing the microphone. Stop other listeners or recordings, then retry.")
                     }
                     stalled -> {
-                        listenerState = "AUDIO_STALLED"
-                        updateNotification("No microphone samples are arriving. Stop listening, then enable it again.")
+                        scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
                     }
                     else -> {
+                        recoveryPolicy.recordHealthy(System.currentTimeMillis())
                         listenerState = "LISTENING"
-                        updateNotification(lastError ?: "Listening for “Hey ICARUS”")
+                        lastError = null
+                        updateNotification("Listening for “Hey ICARUS” or “Little Light”")
                     }
                 }
             }
@@ -89,9 +92,12 @@ class WakeWordService : Service() {
         if (stopping || session != null) return
         if (!isEnabled(this)) { stopping = true; stopSelf(); return }
         if (engine.diagnostics().optBoolean("engineRunning")) return
+        recoveryScheduled = false
+        nextRecoveryAt = 0L
         val expectedGeneration = ++generation
         armedAt = System.currentTimeMillis()
         listenerState = "STARTING"
+        val startingAt = SystemClock.elapsedRealtime()
         engine.start {
             // AudioRecord keeps the CPU awake during capture. The bounded lock
             // bridges command/network/TTS work after the wake recorder closes.
@@ -101,15 +107,34 @@ class WakeWordService : Service() {
                 if (session == null) releaseTurnLock()
             }
         }.onSuccess {
+            wakeEngineStartMs = SystemClock.elapsedRealtime() - startingAt
             listenerState = "LISTENING"
-            updateNotification(lastError ?: "Listening for “Hey ICARUS”")
+            updateNotification(lastError ?: "Listening for “Hey ICARUS” or “Little Light”")
         }.onFailure { error ->
-            lastError = error.message ?: "Wake listener could not start"
-            listenerState = "ERROR"
-            updateNotification(lastError!!)
-            stopping = true
-            stopSelf()
+            scheduleRecovery(error.message ?: "Wake listener could not start")
         }
+    }
+
+    private fun scheduleRecovery(message: String) {
+        if (stopping || session != null || recoveryScheduled || !isEnabled(this)) return
+        recoveryScheduled = true
+        generation++
+        engine.stop()
+        val delayMs = recoveryPolicy.recordFailure()
+        nextRecoveryAt = System.currentTimeMillis() + delayMs
+        lastError = message
+        listenerState = "RECOVERING"
+        updateNotification("$message Retrying in ${formatDelay(delayMs)}.")
+        mainHandler.postDelayed({
+            recoveryScheduled = false
+            if (!stopping && session == null && isEnabled(this)) armEngine()
+        }, delayMs)
+    }
+
+    private fun formatDelay(delayMs: Long): String = when {
+        delayMs < 1_000L -> "under a second"
+        delayMs < 60_000L -> "${delayMs / 1_000L} seconds"
+        else -> "one minute"
     }
 
     private fun beginTurn(trigger: String) {
@@ -120,6 +145,10 @@ class WakeWordService : Service() {
         lastError = null
         lastTrigger = trigger
         lastTurnAt = System.currentTimeMillis()
+        wakeToTurnMs = if (trigger == "wake_phrase") {
+            engine.diagnostics().optLong("lastDetectedElapsed", 0L).takeIf { it > 0L }
+                ?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) } ?: -1L
+        } else -1L
         listenerState = "PREPARING_VOICE"
         updateNotification("Preparing voice…")
         session = HandsFreeSession(this, { value ->
@@ -167,8 +196,16 @@ class WakeWordService : Service() {
 
     private fun diagnostics(): JSONObject = engine.diagnostics()
         .put("lastTurnAt", lastTurnAt)
+        .put("commandTurnActive", session != null)
+        .put("captureScope", if (session != null) "command_turn" else "wake_recorder")
+        .put("wakeArmedAt", armedAt)
+        .put("wakeEngineStartMs", wakeEngineStartMs)
+        .put("wakeToTurnMs", wakeToTurnMs)
         .put("lastTrigger", lastTrigger)
         .put("talkNowSupported", true)
+        .put("recoveryAttempts", recoveryPolicy.snapshot().consecutiveFailures)
+        .put("recoveryScheduled", recoveryScheduled)
+        .put("nextRecoveryAt", nextRecoveryAt)
         .put("mediaVolumePercent", getSystemService(AudioManager::class.java).let {
             100 * it.getStreamVolume(AudioManager.STREAM_MUSIC) / it.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         })

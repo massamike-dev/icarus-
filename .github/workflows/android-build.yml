@@ -14,10 +14,12 @@ on:
   push:
     paths:
       - "native/android/**"
+      - "web/**"
       - ".github/workflows/android-build.yml"
   pull_request:
     paths:
       - "native/android/**"
+      - "web/**"
       - ".github/workflows/android-build.yml"
 
 jobs:
@@ -31,6 +33,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install bundled offline UI dependencies
+        working-directory: web
+        run: npm ci --include=dev
 
       - uses: actions/setup-java@v4
         with:
@@ -82,6 +93,15 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install bundled offline UI dependencies
+        working-directory: web
+        run: npm ci --include=dev
 
       - uses: actions/setup-java@v4
         with:
@@ -193,14 +213,11 @@ jobs:
               "downloadUrl": os.environ["APK_URL"],
               "sha256": os.environ["SHA256"],
               "patchNotes": [
-                  "Fixed installed Android apps incorrectly reporting Web mode and disabling voice controls.",
-                  "Added reviewed Chat phone actions with clear Android results and exact target matching.",
-                  "Connected cloud voice turns to the selected Chat conversation; temporary mode excludes saved history and Memory.",
-                  "Added read-only web search with source links when supported by the configured provider.",
-                  "Saved device-reported action outcomes and made completed or cancelled turn retries non-executable.",
-                  "Fixed Settings navigation, reduced empty Chat space, and retained failed request drafts.",
-                  "Hardened session changes and late callbacks so old replies cannot restore an abandoned conversation.",
-                  "Failed result uploads can remain unconfirmed; offline voice commands are outside cloud history."
+                  "Added quarterly Premium billing support alongside monthly and annual plans.",
+                  "Premium developer grants remain server-controlled and separate from Google Play purchases.",
+                  "Driving Mode continues to use phone GPS for live speed and heading with optional OBD enrichment.",
+                  "Phone and bundled XREAL HUDs continue to share one live telemetry session.",
+                  "Google Maps and Waze route guidance remains available through the notification-access bridge."
               ]
           }
 

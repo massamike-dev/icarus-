@@ -1,0 +1,185 @@
+.drive-design {
+  margin: 28px 0;
+  padding: clamp(14px, 3vw, 26px);
+  background: linear-gradient(140deg, #152638, #0b1522 65%);
+  border: 1px solid #32475b;
+  border-radius: 16px;
+}
+.drive-design-heading,
+.drive-design-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.drive-design-heading { justify-content: space-between; }
+.drive-design h2 { font-size: clamp(24px, 4vw, 38px); margin: 4px 0; }
+.drive-design > p { max-width: 62ch; color: #c5d5df; line-height: 1.6; }
+.drive-design-tools { margin: 16px 0; }
+.drive-design-tools button {
+  min-height: 44px;
+  padding: 8px 13px;
+  border: 1px solid #486077;
+  background: #102030;
+  color: #dcecf5;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+}
+.drive-design-tools button:hover { background: #20394c; }
+.drive-design-tools button[aria-pressed=true] {
+  border-color: #89d9ee;
+  background: #21485a;
+  color: #ecfbff;
+}
+.drive-design-tools :focus-visible { outline: 2px solid #f2d99c; outline-offset: 3px; }
+.drive-design-tools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: .9rem;
+}
+.drive-design-tools input { accent-color: #64ddff; }
+.drive-motion { margin-bottom: 12px; border-top: 1px solid #32475b; }
+.drive-motion .drive-design-tools { margin: 12px 0 6px; }
+.drive-motion p { min-height: 1.5em; margin: 0; color: #c5d9e4; line-height: 1.5; }
+
+.race-preview {
+  --instrument-cyan: #92e9ff;
+  --instrument-gold: #f5d295;
+  --inset: clamp(10px, 3vw, 28px);
+  position: relative;
+  isolation: isolate;
+  min-height: clamp(380px, 48vw, 525px);
+  border: 1px solid #456075;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #111e2a;
+  color: #f4f9fd;
+  font: 500 14px/1.35 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.race-map, .race-instruments { position: absolute; inset: 0; width: 100%; height: 100%; }
+.race-preview-label {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  padding: 9px 12px;
+  text-align: center;
+  background: #09131fed;
+  border-bottom: 1px solid #30485a;
+  color: var(--instrument-gold);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: .13em;
+}
+.race-turn, .race-speed, .race-trip {
+  position: absolute;
+  background: #091522f2;
+  border: 1px solid #526b7c;
+  border-radius: 7px;
+  box-shadow: 0 8px 28px #030a1366;
+}
+.race-turn, .race-trip { display: flex; align-items: center; gap: clamp(8px, 1.8vw, 14px); }
+.race-turn {
+  top: 47px;
+  left: var(--inset);
+  padding: 9px 13px;
+  border-left: 3px solid var(--instrument-cyan);
+}
+.race-arrow { width: clamp(22px, 4vw, 35px); height: auto; flex: none; color: var(--instrument-cyan); }
+.race-turn b, .race-trip b { display: block; font-size: clamp(21px, 3.5vw, 35px); line-height: 1.05; }
+.race-turn span { color: #dceaf3; font-size: 12px; }
+.race-speed {
+  right: var(--inset);
+  bottom: var(--inset);
+  padding: 9px 12px;
+  text-align: right;
+  border-bottom: 2px solid var(--instrument-gold);
+}
+.race-speed > span, .race-trip span { display: block; color: #c4d8e5; font-size: 10px; letter-spacing: .07em; }
+.race-speed strong { font-size: clamp(44px, 8vw, 76px); line-height: 1; letter-spacing: -.07em; }
+.race-speed small { margin-left: 7px; color: var(--instrument-gold); }
+.race-trip { bottom: var(--inset); left: var(--inset); padding: 9px 11px; }
+.race-trip svg { flex: none; color: var(--instrument-cyan); }
+.race-turn small, .race-speed small, .race-trip small { font-size: 11px; font-weight: 740; }
+
+.race-preview-hud .race-instruments { transition: opacity 300ms linear; }
+.race-preview-hud .race-instruments[data-hidden=true] { opacity: 0; transition-duration: 80ms; }
+.race-preview-hud .race-instruments[data-tracking=false] { transition: none; }
+.race-preview-hud .race-turn, .race-preview-hud .race-speed, .race-preview-hud .race-trip {
+  background: #081624eb;
+}
+.race-horizon {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 51% 52%, #d6b48667, transparent 43%),
+    linear-gradient(#0b182b, #294d66 37%, #627980 52%, #1e3139 53%, #0c1822);
+  transform: scale(1.16);
+  transition: transform 180ms ease-out;
+}
+.race-horizon::before, .race-horizon::after {
+  content: '';
+  position: absolute;
+  inset: 28% 0 40%;
+  background: #213e4d;
+  clip-path: polygon(0 23%, 9% 42%, 20% 28%, 31% 61%, 45% 73%, 53% 79%, 65% 65%, 76% 31%, 85% 54%, 100% 24%, 100% 100%, 0 100%);
+}
+.race-horizon::after {
+  background: #182b38;
+  transform: translateY(12px);
+  clip-path: polygon(0 39%, 12% 38%, 22% 61%, 31% 59%, 49% 80%, 62% 68%, 75% 65%, 89% 40%, 100% 48%, 100% 100%, 0 100%);
+}
+.race-road {
+  position: absolute;
+  z-index: 1;
+  inset: 53% 0 0;
+  clip-path: polygon(48% 0, 52% 0, 87% 100%, 13% 100%);
+  background: linear-gradient(#364750, #19242d);
+}
+.race-road::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(#698187, #91a5aa);
+  clip-path: polygon(48% 0, 48.25% 0, 15% 100%, 13% 100%, 48% 0, 52% 0, 87% 100%, 85% 100%, 51.75% 0, 52% 0);
+}
+.race-road::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 12%, #80929c 12% 17%, transparent 17% 31%, #80929c 31% 41%, transparent 41% 62%, #80929c 62% 85%, transparent 85%);
+  clip-path: polygon(49.9% 0, 50.1% 0, 50.75% 100%, 49.25% 100%);
+}
+.race-preview-hud[data-pose=left] .race-horizon { transform: translateX(6%) scale(1.16); }
+.race-preview-hud[data-pose=right] .race-horizon { transform: translateX(-6%) scale(1.16); }
+
+@media (max-width: 540px) {
+  .race-preview { min-height: 380px; }
+  .race-trip svg { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .race-preview-hud .race-instruments[data-hidden], .race-horizon { transition: none; }
+}
+
+.drive-playback {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0;
+}
+.drive-playback button { min-height: 44px; }
+.drive-playback progress {
+  flex: 1;
+  min-width: 34px;
+  max-width: 160px;
+  height: 8px;
+  accent-color: #89d9ee;
+}
+.race-position { transition: transform 1s linear; }
+@media (prefers-reduced-motion: reduce) {
+  .race-position { transition: none; }
+}
