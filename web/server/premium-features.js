@@ -4,7 +4,7 @@ export function premiumFeatures(env={}){return new Set(String(env.ICARUS_PREMIUM
 export function requiredPremiumFeature(path,method,env={}) {
   let feature=null;
   if(method==='POST'&&['/api/chat','/api/chat/temporary','/api/functions/nativeConversationTurn'].includes(path))feature='cloud-chat';
-  if(method==='POST'&&path==='/api/commands/interpret')feature='cloud-voice';
+  if(method==='POST'&&['/api/commands/interpret','/api/voice/transcribe'].includes(path))feature='cloud-voice';
   if(['GET','POST'].includes(method)&&path==='/api/memories')feature='saved-memory';
   return premiumFeatures(env).has(feature)?feature:null;
 }

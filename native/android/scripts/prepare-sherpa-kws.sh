@@ -25,4 +25,4 @@ cp "${MODEL_SOURCE}/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx" "${ASSET_D
 cp "${MODEL_SOURCE}/tokens.txt" "${ASSET_DIR}/"
 # Verified with this model's bpe.model. Leave score/threshold to the user's
 # sensitivity settings; per-keyword overrides would silently disable the slider.
-printf '%s\n' '▁HE Y ▁I C AR US @HEY_ICARUS' > "${ASSET_DIR}/keywords.txt"
+printf '%s\n' '▁HE Y ▁I C AR US @HEY_ICARUS' '▁LITTLE ▁ L IGHT @LITTLE_LIGHT' > "${ASSET_DIR}/keywords.txt"
