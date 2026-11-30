@@ -1,10 +1,10 @@
 {
-  "versionCode": 56,
-  "versionName": "1.6.25",
+  "versionCode": 57,
+  "versionName": "1.6.26",
   "releaseDate": "2026-11-30",
-  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.25-test/ICARUS-latest.apk",
-  "sha256": "959aa18c445bcefc72ed53233a077b499b8a3bbfd978f5cc2171e46ad278a08e",
+  "downloadUrl": "https://github.com/massamike-dev/icarus-/releases/download/v1.6.26-test/ICARUS-latest.apk",
+  "sha256": "11dfa5ea998d66af9dd31e02235a6ee9542cfc558a5ca13b125e88d88ee3dbe9",
   "patchNotes": [
-    "Little Light is the default companion. Choose Lil Icarus in Settings. A short tone signals command microphone readiness."
+    "Sign in opens the published Icarus dashboard. If the cloud host cannot be reached, Android reopens the on-device assistant."
   ]
 }
