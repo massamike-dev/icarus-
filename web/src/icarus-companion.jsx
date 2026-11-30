@@ -166,7 +166,7 @@ export function IcarusCompanion({onNavigate,presentation='floating'}){
       </section>}
       <button ref={figure} type="button" className="companion-figure" onClick={()=>setOpen(value=>!value)} aria-label="Open ICARUS companion" aria-expanded={open} aria-controls="icarus-companion-panel" title={characterName + ' voice and controls'}>
         {!head&&presentation!=='dashboard'&&!modelFailed&&<LilIcarus3D motion={motion} onReady={()=>setModelReady(true)} onError={()=>setModelFailed(true)}/>}
-        {!posterFailed&&(head||presentation==='dashboard'||!modelReady||modelFailed)&&<img className="companion-poster" src={head?'/brand/little-light.webp':presentation==='dashboard'?'/brand/lil-icarus-soft-gold.webp':'/brand/icarus-companion.png'} alt="" width="96" height="112" onError={()=>setPosterFailed(true)}/>}
+        {!posterFailed&&(head||presentation==='dashboard'||!modelReady||modelFailed)&&<img className={head?"companion-poster little-light-portrait":"companion-poster"} src={head?'/brand/little-light.webp':presentation==='dashboard'?'/brand/lil-icarus-soft-gold.webp':'/brand/icarus-companion.png'} alt="" width="96" height="112" onError={()=>setPosterFailed(true)}/>}
         {posterFailed&&<img className="companion-fallback-crest" src="/brand/icarus-crest.svg" alt=""/>}
         <span className="companion-state-dot" aria-hidden="true"/>
         {presentation!=='dashboard'&&<span className="companion-dock-label" aria-hidden="true">{characterName} · Voice & controls</span>}
