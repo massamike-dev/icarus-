@@ -38,3 +38,28 @@
 @media(max-height:500px){.companion-figure,.companion-poster{height:64px}.companion-panel{max-height:calc(100dvh - 174px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}}
 @media(prefers-reduced-motion:reduce){.companion-model,.companion-poster{transition:none}}
 @media(forced-colors:active){.companion-panel,.companion-restore,.companion-fallback{border:1px solid CanvasText}.companion-state-dot{forced-color-adjust:none}}
+
+.dashboard-mic-cue {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .65rem;
+  font-size: 1.25rem;
+  color: var(--white);
+}
+.dashboard-mic-cue svg {
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: .4rem;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+.dashboard-mic-cue[data-listening="true"] svg {
+  color: var(--focus);
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-mic-cue[data-listening="true"] svg { animation: mic-capture-ring 1.2s ease-in-out infinite alternate; }
+  @keyframes mic-capture-ring { to { outline-offset: 6px; } }
+}

@@ -3,7 +3,7 @@ import {readDeviceStatus,subscribeNative} from './device-actions';
 import {getNativeTransport} from './native-transport.js';
 import {LilIcarus3D} from './lil-icarus-3d.jsx';
 import './companion.css';
-import {Mic} from 'lucide-react';
+import {Mic, MicOff} from 'lucide-react';
 
 const preferenceKey='icarus_companion_preferences';
 const activeStages=new Set(['STARTING','PREPARING_VOICE','INITIALIZING_VOICE','ACKNOWLEDGING','CAPTURING','AWAITING_CONFIRMATION','LISTENING_FOR_CANCEL','FINALIZING_APP_LAUNCH','INTERPRETING','EXECUTING','SPEAKING']);
@@ -136,6 +136,15 @@ export function IcarusCompanion({onNavigate,presentation='floating'}){
     catch{clearTimeout(timeout.current);pending.current=null;setBusy(false);updateStatus(null);setMessage('The Android connection is unavailable. Open Voice to check it.');}
   };
   const view=voiceView(status,available);
+  const wake = status?.wakeWord;
+  let cue = 'Status unavailable';
+  if (available && status?.connected && wake) {
+    if (wake.permissionGranted === false || wake.enabled === false || wake.listenerState === 'STOPPED') cue = 'Mic off';
+    else if (view.phase === 'error') cue = 'Check microphone';
+    else if (wake.listenerState === 'LISTENING' && wake.recorderActive === true) cue = 'Ready';
+    else cue = {listening:'Listening', preparing:'Starting', thinking:'Working', speaking:'Speaking'}[view.phase] || cue;
+  }
+  const CueIcon = cue === 'Mic off' ? MicOff : Mic;
   const motion=activityMotion||(message.startsWith('Android accepted')?'confirm':view.phase);
   const hide=()=>{focusAfterHide.current=true;setOpen(false);setPrefs(p=>({...p,hidden:true}));};
   const show=()=>{focusAfterHide.current=true;setPrefs(p=>({...p,hidden:false}));};
@@ -158,6 +167,9 @@ export function IcarusCompanion({onNavigate,presentation='floating'}){
         {presentation!=='dashboard'&&<span className="companion-dock-label" aria-hidden="true">Lil ICARUS · Voice & controls</span>}
       </button>
       {presentation==='dashboard'&&<div className="dashboard-voice">
+        {available && <div className="dashboard-mic-cue" data-listening={cue === 'Listening'} role="status">
+          <CueIcon aria-hidden="true"/><strong>{cue}</strong>
+        </div>}
         <p className="companion-caption">Tap Lil ICARUS for voice & controls</p>
         <button type="button" className="dashboard-talk" aria-label="Talk now from Home" disabled={!view.canTalk||busy} aria-busy={busy} aria-describedby="dashboard-voice-status" onClick={talk}><Mic aria-hidden="true" strokeWidth={1.7}/><span>{busy?'Starting voice…':'Talk now'}</span></button>
         <p id="dashboard-voice-status" className="dashboard-voice-status" role="status">{view.label}{!view.canTalk&&!busy&&<button type="button" onClick={()=>onNavigate('voice')}>Voice controls</button>}</p>

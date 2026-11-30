@@ -213,11 +213,8 @@ jobs:
               "downloadUrl": os.environ["APK_URL"],
               "sha256": os.environ["SHA256"],
               "patchNotes": [
-                  "Added quarterly Premium billing support alongside monthly and annual plans.",
-                  "Premium developer grants remain server-controlled and separate from Google Play purchases.",
-                  "Driving Mode continues to use phone GPS for live speed and heading with optional OBD enrichment.",
-                  "Phone and bundled XREAL HUDs continue to share one live telemetry session.",
-                  "Google Maps and Waze route guidance remains available through the notification-access bridge."
+                  "The Home dashboard shows when the microphone is ready, listening, or off.",
+                  "Ask what time it is to hear the phone clock in local or cloud mode."
               ]
           }
 

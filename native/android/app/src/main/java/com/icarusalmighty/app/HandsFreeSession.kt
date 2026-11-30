@@ -444,6 +444,10 @@ class HandsFreeSession(
                 "unsupported_force_stop" -> "I can't force-stop apps. I can return to the home screen."
                 "stop_listening" -> { WakeWordService.setEnabled(context, false); "Hands-free listening is off. Enable it in ICARUS to start again." }
                 "departure" -> DepartureWarnings.schedule(context, c.value.toInt())
+                "get_time" -> {
+                    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
+                    "It's $time."
+                }
                 "get_battery" -> "Battery is ${context.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} percent."
                 "toggle_flashlight" -> {
                     require(c.value in setOf("on", "off"))
