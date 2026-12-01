@@ -213,7 +213,7 @@ jobs:
               "downloadUrl": os.environ["APK_URL"],
               "sha256": os.environ["SHA256"],
               "patchNotes": [
-                  "Little Light’s portrait now fades into the background on Home and in the companion dock. Sign in opens the published Icarus dashboard."
+                  "Voice commands can open the Android dialer for review. ICARUS keeps the phone awake while restarting wake listening after a command and checks for microphone audio before showing Listening."
               ]
           }
 
