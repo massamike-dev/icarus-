@@ -2,6 +2,11 @@ package com.icarusalmighty.app
 import org.junit.Assert.*
 import org.junit.Test
 class HandsFreeCommandsTest {
+    @Test fun dialerPreviewIsDistinctFromCalling() {
+        assertEquals(HandsFreeCommands.Command("open_dialer", "Jamie Smith"), HandsFreeCommands.parse("Open the dialer for Jamie Smith."))
+        assertEquals(HandsFreeCommands.Command("open_dialer"), HandsFreeCommands.parse("Show the phone dialer"))
+        assertTrue(HandsFreeActionPolicy.requiresConfirmation("open_dialer", false))
+    }
     @Test fun answersLocalTimeQuestions() {
         for (phrase in listOf("What time is it?", "what’s the time", "Tell me the time.")) {
             assertEquals(HandsFreeCommands.Command("get_time"), HandsFreeCommands.parse(phrase))

@@ -157,18 +157,6 @@ jobs:
           jarsigner -verify -verbose -certs app/build/outputs/apk/release/app-release.apk
 
       - uses: actions/upload-artifact@v4
-        with:
-          name: ICARUS-Play-release-aab
-          path: native/android/app/build/outputs/bundle/release/app-release.aab
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ICARUS-shareable-release-apk
-          path: native/android/app/build/outputs/apk/release/app-release.apk
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ICARUS-release-lint
@@ -182,73 +170,26 @@ jobs:
           path: native/android/app/build/reports/tests/testReleaseUnitTest/**
           if-no-files-found: ignore
 
-      - name: Publish versioned ICARUS test release
-        if: github.ref == 'refs/heads/main'
+      - name: Deliver signed APK to a private draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          VERSION_CODE="$(awk '$1 == "versionCode" { print $3; exit }' native/android/app/build.gradle.kts)"
-          VERSION_NAME="$(awk '$1 == "versionName" { gsub(/"/, "", $3); print $3; exit }' native/android/app/build.gradle.kts)"
-          RELEASE_TAG="v${VERSION_NAME}-test"
-          RELEASE_DATE="$(date -u +%F)"
-          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/ICARUS-latest.apk"
-
-          export VERSION_CODE VERSION_NAME RELEASE_TAG RELEASE_DATE APK_URL
-
-          cp native/android/app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/ICARUS-latest.apk"
-          cp native/android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/ICARUS-latest.aab"
-
-          SHA256="$(sha256sum "$RUNNER_TEMP/ICARUS-latest.apk" | cut -d' ' -f1)"
-          export SHA256
-
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          manifest = {
-              "versionCode": int(os.environ["VERSION_CODE"]),
-              "versionName": os.environ["VERSION_NAME"],
-              "releaseDate": os.environ["RELEASE_DATE"],
-              "downloadUrl": os.environ["APK_URL"],
-              "sha256": os.environ["SHA256"],
-              "patchNotes": [
-                  "Little Light’s portrait now fades into the background on Home and in the companion dock. Sign in opens the published Icarus dashboard."
-              ]
-          }
-
-          Path("public/android-update-v2.json").write_text(
-              json.dumps(manifest, indent=2) + "\n"
-          )
-          PY
-
-          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            IS_DRAFT="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
-            if [ "$IS_DRAFT" != "true" ]; then
-              echo "Release $RELEASE_TAG is already published and immutable."
-              exit 0
-            fi
+          set -euo pipefail
+          version="$(awk '$1 == "versionName" { gsub(/"/, "", $3); print $3; exit }' native/android/app/build.gradle.kts)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="private-v$version-${GITHUB_SHA:0:12}"
+          file="$RUNNER_TEMP/ICARUS-$version.apk"
+          cp native/android/app/build/outputs/apk/release/app-release.apk "$file"
+          digest="$(sha256sum "$file" | cut -d' ' -f1)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
           else
-            gh release create "$RELEASE_TAG" \
-              --target "$GITHUB_SHA" \
-              --title "ICARUS $VERSION_NAME Test Build" \
-              --notes "Signed ICARUS Android test build $VERSION_CODE." \
-              --draft
+            gh release create "$tag" --target "$GITHUB_SHA" --draft \
+              --title "ICARUS $version · private Android build" \
+              --notes "Signed regular Android app. SHA-256: $digest"
           fi
-
-          gh release upload "$RELEASE_TAG" \
-            "$RUNNER_TEMP/ICARUS-latest.apk" \
-            "$RUNNER_TEMP/ICARUS-latest.aab" \
-            public/android-update-v2.json \
-            --clobber
-
-          gh release edit "$RELEASE_TAG" --draft=false --prerelease
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add public/android-update-v2.json
-
-          if ! git diff --cached --quiet; then
-            git commit -m "Update ICARUS Android release manifest [skip ci]"
-            git push origin HEAD:main
-          fi
+          gh release upload "$tag" "$file" --clobber
+          gh release edit "$tag" --notes "Signed regular Android app. SHA-256: $digest"
+          gh release view "$tag" --json isDraft,assets \
+            --jq '.isDraft and any(.assets[]; .name == "ICARUS-'"${version}"'.apk" and .size > 0)' | grep -qx true
+          gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"

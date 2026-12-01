@@ -100,6 +100,7 @@ class IcarusNativeBridge(
                 "navigate_to" -> navigate(requestId, args)
                 "get_battery" -> battery(requestId)
                 "take_photo" -> takePhoto(requestId)
+                "open_dialer" -> openDialer(requestId, args)
                 "make_call" -> makeCall(requestId, args)
                 "send_sms" -> sendSms(requestId, args)
                 "find_videos", "compose_video_montage" -> openMontage(requestId, args)
@@ -284,6 +285,16 @@ class IcarusNativeBridge(
         val intent = Intent(context, MontageActivity::class.java).putExtra(MontageActivity.EXTRA_QUERY, query)
         activity.runOnUiThread { activity.startActivity(intent) }
         return ok(requestId, JSONObject().put("reviewOpened", true).put("query", query))
+    }
+
+    private fun openDialer(requestId: String?, args: JSONObject): String {
+        val target = firstString(args, "phone", "number", "recipient", "contact", "contactName", "name")
+        val intent = Intent(Intent.ACTION_DIAL)
+        if (target.isNotBlank()) {
+            val number = resolvePhone(args) ?: return error(requestId, "contact_not_found")
+            intent.data = Uri.fromParts("tel", number, null)
+        }
+        return launchForResult(requestId, intent, JSONObject().put("requestAccepted", true))
     }
 
     @SuppressLint("MissingPermission")
@@ -730,7 +741,7 @@ class IcarusNativeBridge(
         val CAPABILITIES = listOf(
             "wake_word", "wake_config", "wake_audio_test", "start_voice_turn",
             "get_voice_settings", "set_voice_settings", "preview_voice", "open_voice_settings", "open_app_settings", "bluetooth_audio", "list_bluetooth", "open_app", "toggle_flashlight",
-            "set_volume", "set_brightness", "make_call", "send_sms", "take_photo", "set_alarm",
+            "set_volume", "set_brightness", "open_dialer", "make_call", "send_sms", "take_photo", "set_alarm",
             "set_timer", "navigate_to", "get_battery", "obd_list", "obd_connect", "obd_snapshot",
             "obd_disconnect", "open_driving_hud", "open_live_map", "open_motion_preview", "open_navigation_access_settings", "find_videos", "compose_video_montage", "native_tts", "speak_text", "stop_speaking", "session_logout", "check_subscription", "subscribe", "check_update",
             "get_runtime_mode", "set_runtime_mode", "local_model_status", "download_local_model", "delete_local_model", "local_chat", "interpret_command",

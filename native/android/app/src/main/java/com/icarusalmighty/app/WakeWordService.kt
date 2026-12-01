@@ -40,7 +40,7 @@ class WakeWordService : Service() {
     private val monitor = object : Runnable {
         override fun run() {
             if (stopping) return
-            if (session == null && listenerState != "ERROR") {
+            if (session == null && !recoveryScheduled && listenerState !in setOf("ERROR", "REARMING")) {
                 val audio = engine.diagnostics()
                 val age = audio.optLong("audioAgeMs", -1)
                 val stalled = System.currentTimeMillis() - armedAt > 5000 &&
@@ -53,7 +53,7 @@ class WakeWordService : Service() {
                     stalled -> {
                         scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
                     }
-                    else -> {
+                    audio.optBoolean("engineRunning") && age in 0L..5000L -> {
                         recoveryPolicy.recordHealthy(System.currentTimeMillis())
                         listenerState = "LISTENING"
                         lastError = null
@@ -108,8 +108,8 @@ class WakeWordService : Service() {
             }
         }.onSuccess {
             wakeEngineStartMs = SystemClock.elapsedRealtime() - startingAt
-            listenerState = "LISTENING"
-            updateNotification(lastError ?: "Listening for “Hey ICARUS” or “Little Light”")
+            // The monitor announces listening after the first live audio samples.
+            updateNotification("Starting wake-word microphone…")
         }.onFailure { error ->
             scheduleRecovery(error.message ?: "Wake listener could not start")
         }
@@ -156,8 +156,17 @@ class WakeWordService : Service() {
             updateNotification(value.lowercase().replace('_', ' '))
         }, {
             session = null
-            releaseTurnLock()
-            mainHandler.postDelayed(::armEngine, 350)
+            listenerState = "REARMING"
+            updateNotification("Restarting wake-word microphone…")
+            val completedGeneration = generation
+            // Keep the CPU awake across the screen-off handoff to the recorder.
+            mainHandler.postDelayed({
+                if (!stopping && session == null) {
+                    try {
+                        if (generation == completedGeneration) armEngine()
+                    } finally { releaseTurnLock() }
+                }
+            }, 350)
         }, { message ->
             lastError = message
             updateNotification(message)

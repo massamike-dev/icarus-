@@ -313,6 +313,7 @@ class HandsFreeSession(
             // Never allow an AI result to suppress confirmation or supply a misleading summary.
             pending = proposed
             val question = when (c.action) {
+                "open_dialer" -> if (c.value.isBlank()) "Open the dialer?" else "Open the dialer for ${c.value}?"
                 "make_call" -> "Call ${c.value}?"
                 "navigate_to" -> "Request navigation to ${c.value}?"
                 "set_timer" -> "Request a timer for ${c.value} seconds?"
@@ -516,9 +517,10 @@ class HandsFreeSession(
                 if (c.action == "close_app" && resolveApp(c.value) == null) return "Say the exact name of one installed app."
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             }
-            "make_call" -> {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) throw SecurityException()
-                val number = if (Regex("\\+?[0-9 ()-]{3,}").matches(c.value)) c.value else {
+            "open_dialer", "make_call" -> {
+                val preview = c.action == "open_dialer"
+                if (!preview && ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) throw SecurityException()
+                val number = if (preview && c.value.isBlank()) "" else if (Regex("\\+?[0-9 ()-]{3,}").matches(c.value)) c.value else {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) throw SecurityException()
                     val numbers = mutableSetOf<String>()
                     context.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -528,7 +530,9 @@ class HandsFreeSession(
                     if (numbers.size != 1) return "I need one exact contact with one number. Say the full contact name or phone number."
                     numbers.single()
                 }
-                Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}"))
+                Intent(if (preview) Intent.ACTION_DIAL else Intent.ACTION_CALL).apply {
+                    if (number.isNotBlank()) data = Uri.fromParts("tel", number, null)
+                }
             }
             "navigate_to" -> { require(c.value.isNotBlank()); Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(c.value)}")) }
             "set_timer" -> {

@@ -23,6 +23,7 @@ object IntegrationPolicy {
         "toggle_flashlight",
         "set_volume",
         "set_brightness",
+        "open_dialer",
         "make_call",
         "send_sms",
         "take_photo",
