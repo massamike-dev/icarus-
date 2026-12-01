@@ -46,12 +46,12 @@ class WakeWordService : Service() {
                 val stalled = System.currentTimeMillis() - armedAt > 5000 &&
                     (!audio.optBoolean("engineRunning") || age < 0 || age > 5000)
                 when {
+                    stalled -> {
+                        scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
+                    }
                     audio.optBoolean("microphoneSilenced") -> {
                         listenerState = "MICROPHONE_BLOCKED"
                         updateNotification("Android is silencing the microphone. Stop other listeners or recordings, then retry.")
-                    }
-                    stalled -> {
-                        scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
                     }
                     audio.optBoolean("engineRunning") && age in 0L..5000L -> {
                         recoveryPolicy.recordHealthy(System.currentTimeMillis())
