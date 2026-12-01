@@ -287,7 +287,6 @@ class IcarusNativeBridge(
         return ok(requestId, JSONObject().put("reviewOpened", true).put("query", query))
     }
 
-    @SuppressLint("MissingPermission")
     private fun openDialer(requestId: String?, args: JSONObject): String {
         val target = firstString(args, "phone", "number", "recipient", "contact", "contactName", "name")
         val intent = Intent(Intent.ACTION_DIAL)
@@ -298,6 +297,7 @@ class IcarusNativeBridge(
         return launchForResult(requestId, intent, JSONObject().put("requestAccepted", true))
     }
 
+    @SuppressLint("MissingPermission")
     private fun makeCall(requestId: String?, args: JSONObject): String {
         val number = resolvePhone(args) ?: return error(requestId, "contact_not_found")
         requirePermission(Manifest.permission.CALL_PHONE)

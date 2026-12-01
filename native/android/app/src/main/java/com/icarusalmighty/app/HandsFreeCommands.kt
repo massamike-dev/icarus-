@@ -33,6 +33,10 @@ object HandsFreeCommands {
             val seconds = amount * (if (it.groupValues[2].startsWith("minute")) 60 else 1)
             return seconds.takeIf { n -> n in 1..86400 }?.let { n -> Command("set_timer", "$n") }
         }
+        Regex("""(?:please\s+)?(?:open|show|launch|bring up)\s+(?:the\s+)?(?:phone\s+)?dialer(?:\s+(?:for|with)\s+(.+))?""", RegexOption.IGNORE_CASE)
+            .matchEntire(normalized.trimEnd('.', '!', '?'))?.let {
+                return Command("open_dialer", it.groupValues[1].trim())
+            }
         for ((prefix, action) in listOf("call " to "make_call", "navigate to " to "navigate_to", "open " to "open_app")) {
             if (t.startsWith(prefix) && t.length > prefix.length) return Command(action, normalized.drop(prefix.length).trim())
         }
