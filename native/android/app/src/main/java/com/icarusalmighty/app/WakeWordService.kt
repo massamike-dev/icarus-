@@ -40,7 +40,7 @@ class WakeWordService : Service() {
     private val monitor = object : Runnable {
         override fun run() {
             if (stopping) return
-            if (session == null && !recoveryScheduled && listenerState != "ERROR") {
+            if (session == null && !recoveryScheduled && listenerState !in setOf("ERROR", "REARMING")) {
                 val audio = engine.diagnostics()
                 val age = audio.optLong("audioAgeMs", -1)
                 val stalled = System.currentTimeMillis() - armedAt > 5000 &&
@@ -156,13 +156,15 @@ class WakeWordService : Service() {
             updateNotification(value.lowercase().replace('_', ' '))
         }, {
             session = null
-            listenerState = "STARTING"
+            listenerState = "REARMING"
             updateNotification("Restarting wake-word microphone…")
             val completedGeneration = generation
             // Keep the CPU awake across the screen-off handoff to the recorder.
             mainHandler.postDelayed({
-                if (!stopping && session == null && generation == completedGeneration) {
-                    try { armEngine() } finally { releaseTurnLock() }
+                if (!stopping && session == null) {
+                    try {
+                        if (generation == completedGeneration) armEngine()
+                    } finally { releaseTurnLock() }
                 }
             }, 350)
         }, { message ->
