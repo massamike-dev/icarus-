@@ -16,6 +16,7 @@ import {PasswordRecovery} from './password-recovery.jsx';
 import {Memory} from './memory.jsx';
 import {PrivateDownload} from './private-download.jsx';
 import {Legal, DeleteAccount} from './legal.jsx';
+import {Auth} from './auth.jsx';
 import {installVoiceControls} from './native-session';
 import {captureIntegrationCallback} from './integrations-client.js';
 import './glass-pages.css';
@@ -25,30 +26,6 @@ const NAV=[['home','Home'],['drive','Vehicle'],['voice','Voice'],['chat','Chat']
 
 
 function Icon({name}){const Component={home:House,drive:CarFront,voice:Mic,chat:MessageSquare,memory:BrainCircuit,settings:Settings2,calendar:CalendarDays,project:BriefcaseBusiness,tools:Wrench,controls:SlidersHorizontal,arrow:ArrowRight,chevron:ChevronRight,keyboard:Keyboard,clear:X}[name]||Settings2;return <Component aria-hidden="true" strokeWidth={1.7}/>;}
-function Auth({onAuth}){
-  const[register,setRegister]=useState(false),[error,setError]=useState('');
-  const[authConfig,setAuthConfig]=useState({registrationEnabled:false,privateTest:false});
-  useEffect(()=>{
-    let active=true;
-    api('/auth/config').then(config=>{if(active){setAuthConfig(config);if(config.registrationEnabled!==true)setRegister(false);}}).catch(()=>{});
-    return()=>{active=false};
-  },[]);
-  const submit=async e=>{
-    e.preventDefault();setError('');
-    const form=Object.fromEntries(new FormData(e.currentTarget));
-    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email||'')){setError('Enter a valid email address.');e.currentTarget.email.focus();return}
-    if((form.password||'').length<10){setError('Use a password with at least 10 characters.');e.currentTarget.password.focus();return}
-    if(register&&!form.name?.trim()){setError('Enter your name.');e.currentTarget.name.focus();return}
-    try{const result=await api(`/auth/${register&&authConfig.registrationEnabled?'register':'login'}`,{method:'POST',body:JSON.stringify(form)});localStorage.setItem('icarus_token',result.token);onAuth((await api('/me')).user);if(new URLSearchParams(location.search).get('continue')==='account-deletion')location.assign('/account-deletion')}catch(x){setError(x.message)}
-  };
-  return <main className="auth"><img src="/brand/icarus-app-icon.png" alt="ICARUS crest"/><p>{authConfig.privateTest?'ICARUS TEST · PRIVATE ACCESS':'I.C.A.R.U.S. COMMAND SYSTEM'}</p><h1>{register?'Create secure access':authConfig.privateTest?'Sign in to ICARUS Test':'Welcome back'}</h1>
-    {authConfig.privateTest&&<p>Use your private test sign-in. Your regular ICARUS account and saved chats stay separate.</p>}
-    <form noValidate onSubmit={submit}>{register&&<input name="name" placeholder="Name" required/>}<input name="email" type="email" placeholder="Email" required/><input name="password" type="password" placeholder="Password (10+ characters)" minLength="10" required/>{error&&<div className="error">{error.replaceAll('_',' ')}</div>}<button className="primary">{register?'Create account':'Sign in'}<span>→</span></button></form>
-    {authConfig.registrationEnabled&&<button className="text-button" onClick={()=>setRegister(!register)}>{register?'I already have an account':'Create an account'}</button>}
-    {authConfig.passwordRecoveryEnabled&&!authConfig.privateTest&&<a className="text-button" href="/forgot-password">Forgot password?</a>}
-    <IntelligenceMode/><p className="legal-links"><a href="/privacy-policy">Privacy</a> · <a href="/account-deletion">Account deletion</a></p>
-  </main>;
-}
 
 function Overview({page,onNavigate,onStartChat,user}){
   if(page==='home')return <><Dashboard onNavigate={onNavigate} onStartChat={onStartChat} user={user} Icon={Icon}/>{user?.testingChecklist===true&&<TestingChecklist key={user.id}/>}</>;
