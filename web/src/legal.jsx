@@ -28,29 +28,44 @@ export function DeleteAccount() {
   const [state, setState] = useState('loading');
   const [ack, setAck] = useState(false);
   const pending = useRef(false);
+  const session = useRef(null);
+  const mounted = useRef(false);
   useEffect(() => {
-    if (local) return;
-    if (!localStorage.getItem('icarus_token')) { setState('signed-out'); return; }
+    mounted.current = true;
+    if (local) return () => { mounted.current = false; };
+    const token = localStorage.getItem('icarus_token');
+    session.current = token;
+    if (!token) { setState('signed-out'); return () => { mounted.current = false; }; }
     let active = true;
-    api('/me').then(({user}) => {
-      if (active) { setAccount(user); setState(user?.email ? 'ready' : 'signed-out'); }
+    api('/me', {headers:{authorization:`Bearer ${token}`}}).then(({user}) => {
+      if (!active) return;
+      if (localStorage.getItem('icarus_token') !== token) { setState('session-changed'); return; }
+      setAccount(user); setState(user?.email ? 'ready' : 'signed-out');
     }).catch(error => {
-      if (active) setState(error.status === 401 ? 'signed-out' : 'lookup-error');
+      if (active) setState(localStorage.getItem('icarus_token') !== token ? 'session-changed' : error.status === 401 ? 'signed-out' : 'lookup-error');
     });
-    return () => { active = false; };
+    return () => { active = false; mounted.current = false; };
   }, [local]);
 
   async function remove() {
     if (local || !account || !ack || !['ready', 'failed'].includes(state) || pending.current) return;
+    const token = session.current;
+    if (!token || localStorage.getItem('icarus_token') !== token) {
+      setAck(false); setAccount(null); setState('session-changed'); return;
+    }
     pending.current = true;
     setState('deleting');
     try {
-      const result = await api('/account', {method:'DELETE'});
+      // Pin the request to the session whose account the user reviewed.
+      const result = await api('/account', {method:'DELETE', headers:{authorization:`Bearer ${token}`}});
+      if (!mounted.current) return;
+      if (localStorage.getItem('icarus_token') !== token) { setAck(false); setAccount(null); setState('session-changed'); return; }
       if (result?.deleted !== true) throw new Error('Deletion was not confirmed');
       localStorage.removeItem('icarus_token');
       setState('deleted');
     } catch (error) {
-      setState(error.status === 401 ? 'signed-out' : 'failed');
+      if (!mounted.current) return;
+      setState(localStorage.getItem('icarus_token') !== token ? 'session-changed' : error.status === 401 ? 'signed-out' : 'failed');
     } finally {
       pending.current = false;
     }
@@ -62,6 +77,8 @@ export function DeleteAccount() {
     <p>Google retains its own purchase records. ICARUS may retain a purchase-token hash to prevent purchase reuse and limited security records to prevent abuse. Deleting an ICARUS account does not delete your accounts at other providers.</p>
     {local ? <p>Open the ICARUS cloud workspace to sign in and delete your cloud account. To remove local data, clear ICARUS app data in Android settings.</p> : <>
       {state === 'signed-out' && <p><a href="/?continue=account-deletion">Sign in to delete your account</a>.</p>}
+      {state === 'session-changed' && <p role="alert">Your sign-in changed. <a href="/account-deletion">Reload and review the current account</a> before continuing. If you already submitted deletion, it may have completed for the previous account.</p>}
+      {state === 'deleting' && <p role="status">Deleting the confirmed account…</p>}
       {state === 'loading' && <p role="status">Checking sign-in…</p>}
       {state === 'lookup-error' && <p role="alert">Couldn’t check sign-in. Reload the page or use the email option below.</p>}
       {['ready', 'deleting', 'failed'].includes(state) && <form onSubmit={event => {event.preventDefault(); void remove();}}>
