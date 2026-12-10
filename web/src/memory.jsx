@@ -5,15 +5,16 @@ import {IntelligenceMode} from './intelligence-mode.jsx';
 export function Memory({request=api,local=isLocalMode(),onStartChat}){
   const [items,setItems]=useState([]),[phase,setPhase]=useState('loading'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
   const [query,setQuery]=useState('');
-  const alive=useRef(false),locked=useRef(false),searchField=useRef(null);
+  const alive=useRef(false),locked=useRef(false),searchField=useRef(null),refreshButton=useRef(null),focusAfterRemoval=useRef(false);
   const load=async()=>{
     setPhase('loading');setError('');
     try{const result=await request('/memories');
       if(!Array.isArray(result.memories)||!result.memories.every(m=>m&&typeof m.id==='string'&&typeof m.content==='string'))throw Error('Saved memories could not be read. Try again without clearing app data.');
-      if(alive.current){setItems(result.memories);setPhase('ready');}return true;
+      if(alive.current){setItems(result.memories);setPhase('ready');}return result.memories;
     }catch(e){if(alive.current){setError(e.message);setPhase('error');}return false;}
   };
   useEffect(()=>{alive.current=true;load();return()=>{alive.current=false;};},[request]);
+  useEffect(()=>{if(!busy&&focusAfterRemoval.current){focusAfterRemoval.current=false;refreshButton.current?.focus();}},[busy]);
   const add=async event=>{
     event.preventDefault();if(locked.current)return;
     const input=event.currentTarget.elements.content,content=input.value.trim();
@@ -27,7 +28,14 @@ export function Memory({request=api,local=isLocalMode(),onStartChat}){
   };
   const remove=async id=>{
     if(locked.current)return;locked.current=true;setBusy(true);setError('');setNotice('');
-    try{await request(`/memories/${encodeURIComponent(id)}`,{method:'DELETE'});await load();}
+    try{await request(`/memories/${encodeURIComponent(id)}`,{method:'DELETE'});
+      if(!alive.current)return;
+      const remaining=await load();
+      if(!alive.current||remaining===false)return;
+      if(remaining.some(item=>item.id===id))throw Error('This memory is still saved. Refresh before trying again.');
+      setNotice(local?'Memory forgotten on this device.':'Memory forgotten from your signed-in account.');
+      focusAfterRemoval.current=true;
+    }
     catch(e){if(alive.current)setError(e.message);}finally{locked.current=false;if(alive.current)setBusy(false);}
   };
   const matches=items.filter(item=>item.content.toLowerCase().includes(query.trim().toLowerCase()));
@@ -46,7 +54,7 @@ export function Memory({request=api,local=isLocalMode(),onStartChat}){
         {onStartChat&&<button disabled={busy} onClick={()=>onStartChat(item.content)} aria-label={`Use in Chat: ${item.content}`}>Use in Chat</button>}
         <button disabled={busy} onClick={()=>remove(item.id)} aria-label={`Forget ${item.content}`}>Forget</button>
       </div></article>)}
-    </div><button className="secondary" disabled={busy||phase==='loading'} onClick={load}>Refresh memories</button>
+    </div><button ref={refreshButton} className="secondary" disabled={busy||phase==='loading'} onClick={load}>Refresh memories</button>
     {local&&<IntelligenceMode/>}
   </section>;
 }
