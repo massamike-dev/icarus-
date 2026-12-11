@@ -77,6 +77,13 @@ export function actionRequest(proposal) {
 }
 
 const unknown='Android returned an incomplete or inconsistent result. Completion is unknown; check your phone before retrying.';
+function callTargetMatches(number,request) {
+  if(typeof number!=='string'||!/^\+?[0-9 ()-]{3,}$/.test(number))return false;
+  const normalized=number.replace(/[ ()-]/g,'');
+  if(!/^\+?[0-9]{3,}$/.test(normalized))return false;
+  // Preserve digits and the international prefix; do not guess country codes.
+  return request.arguments.number===undefined||normalized===request.arguments.number.replace(/[ ()-]/g,'');
+}
 function resultMessage(result,request) {
   if(result.ok===false||typeof result.error==='string'&&result.error.length>0){
     const error=typeof result.error==='string'?result.error.slice(0,120).replaceAll('_',' '):'unknown error';
@@ -90,7 +97,7 @@ function resultMessage(result,request) {
     case 'set_volume':return Number.isFinite(d.level)&&d.level>=0&&d.level<=100?`Android reported media volume at ${d.level}%.`:unknown;
     case 'wake_word':return d.enabled===false&&d.listenerState==='STOPPED'?'Android acknowledged the stop-listening request.':unknown;
     default:{
-      const targetValid=request.action==='open_app'?typeof d.app==='string'&&Boolean(d.app.trim()):request.action==='navigate_to'?d.destination===request.arguments.destination:request.action==='set_timer'?d.seconds===request.arguments.seconds:request.action==='make_call'?typeof d.number==='string'&&/^\+?[0-9 ()-]{3,}$/.test(d.number)&&d.requestAccepted===true:false;
+      const targetValid=request.action==='open_app'?typeof d.app==='string'&&Boolean(d.app.trim()):request.action==='navigate_to'?d.destination===request.arguments.destination:request.action==='set_timer'?d.seconds===request.arguments.seconds:request.action==='make_call'?callTargetMatches(d.number,request)&&d.requestAccepted===true:false;
       return d.executionStatus==='request_accepted'&&targetValid?'Android accepted the request. Check the target app for completion; ICARUS has not independently verified it.':unknown;
     }
   }
