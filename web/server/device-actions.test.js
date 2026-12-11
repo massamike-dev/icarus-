@@ -195,3 +195,34 @@ test('invalid proposals fail before bridge access and caller mutation cannot alt
   const sent=requests.find(p=>p.action);assert.equal(sent.arguments.destination,'Arlington');
   reply(sent,{destination:'Arlington',executionStatus:'request_accepted'});assert.match(await pending,/accepted/);
 });
+
+test('explicit call acknowledgements must match the reviewed number, allowing only formatting changes',async()=>{
+  const cases=[
+    ['+1 (202) 555-0100','+12025550100',true],
+    ['202-555-0100','(202) 555 0100',true],
+    ['+1 202 555 0100','+1 202 555 0101',false],
+    ['+1 202 555 0100','12025550100',false],
+    ['2025550100','+12025550100',false],
+    ['2025550100','( ) -',false],
+    ['2025550100',2025550100,false],
+    ['2025550100','2025550100;123',false]
+  ];
+  for(const [value,number,accepted] of cases){
+    const {host,requests,reply}=device();
+    const pending=executeProposal({action:'make_call',value},host);await tick();
+    const sent=requests.find(p=>p.action);assert.equal(sent.arguments.number,value);
+    reply(sent,{number,requestAccepted:true,executionStatus:'request_accepted'});
+    const message=await pending;
+    assert.match(message,accepted?/not independently verified/:/Completion is unknown/);
+    assert.equal(requests.filter(p=>p.action).length,1);
+    assert.equal(host.ICARUS_NATIVE_RESULT,undefined);
+  }
+});
+
+test('contact call acknowledgements retain native resolution without claiming completed calls',async()=>{
+  const {host,requests,reply}=device();
+  const pending=executeProposal({action:'make_call',value:'Test Contact'},host);await tick();
+  const sent=requests.find(p=>p.action);assert.equal(sent.arguments.contact,'Test Contact');
+  reply(sent,{number:'+1 202 555 0100',requestAccepted:true,executionStatus:'request_accepted'});
+  assert.match(await pending,/not independently verified/);
+});
