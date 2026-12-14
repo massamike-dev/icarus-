@@ -226,3 +226,40 @@ test('contact call acknowledgements retain native resolution without claiming co
   reply(sent,{number:'+1 202 555 0100',requestAccepted:true,executionStatus:'request_accepted'});
   assert.match(await pending,/not independently verified/);
 });
+
+test('connection changes after dispatch cannot confirm an action or resend it',async()=>{
+  for(const change of ['replace','remove','upgrade']){
+    const {host,requests,reply}=device();
+    if(change==='upgrade'){host.IcarusNative=host.ICARUS_NATIVE_CHANNEL;delete host.ICARUS_NATIVE_CHANNEL;}
+    const pending=executeProposal({action:'toggle_flashlight',value:'on'},host,100);
+    await tick();const sent=requests.find(p=>p.action);assert.ok(sent);
+    const replacement=[];
+    if(change==='remove')delete host.ICARUS_NATIVE_CHANNEL;
+    else host.ICARUS_NATIVE_CHANNEL={postMessage:raw=>replacement.push(JSON.parse(raw))};
+    // Unrelated acknowledgements must not consume the outstanding request.
+    reply({requestId:'unrelated'},{enabled:true});
+    reply(sent,{enabled:true});
+    assert.match(await pending,/connection changed.*unknown.*before retrying/i);
+    assert.equal(requests.filter(p=>p.action).length,1);
+    assert.equal(replacement.length,0);
+    assert.equal(host.ICARUS_NATIVE_RESULT,undefined);
+  }
+});
+
+test('a fresh action can verify a replacement bridge after an uncertain result',async()=>{
+  const first=device(),second=device();
+  const pending=executeProposal({action:'get_battery'},first.host,100);
+  await tick();const oldRequest=first.requests.find(p=>p.action);
+  first.host.ICARUS_NATIVE_CHANNEL={postMessage(raw){
+    const request=JSON.parse(raw);second.requests.push(request);
+    if(request.bridgeRequest)first.host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,actionProtocolVersion:1});
+  }};
+  first.reply(oldRequest,{level:90,charging:true});
+  assert.match(await pending,/unknown/);
+  const next=executeProposal({action:'get_battery'},first.host,100);await tick();
+  first.reply(oldRequest,{level:90,charging:true});
+  first.reply(second.requests.find(p=>p.action),{level:40,charging:false});
+  assert.match(await next,/Battery: 40%/);
+  assert.equal(second.requests.filter(p=>p.action).length,1);
+  assert.equal(first.host.ICARUS_NATIVE_RESULT,undefined);
+});
