@@ -115,7 +115,14 @@ export async function executeProposal(proposal,host=window,timeoutMs=10000,{sign
     const requestId=crypto.randomUUID();let settled=false,unsubscribe=()=>{};
     const finish=message=>{if(settled)return;settled=true;clearTimeout(timer);unsubscribe();resolve(message);};
     const timer=setTimeout(()=>finish('Android did not confirm the result. The action may have started; check your phone before retrying.'),timeoutMs);
-    unsubscribe=subscribeNative(host,'result',raw=>{const result=payload(raw);if(result?.requestId===requestId)finish(resultMessage(result,request));});
+    unsubscribe=subscribeNative(host,'result',raw=>{
+      const result=payload(raw);
+      if(result?.requestId!==requestId)return;
+      // A correlated response is not sufficient after the transport changes.
+      // The original action may have started, so never retry it automatically.
+      finish(getNativeTransport(host)===bridge?resultMessage(result,request):
+        'The Android connection changed. The result is unknown; check your phone before retrying.');
+    });
     // After dispatch, keep waiting even if the view unmounts: the action cannot
     // be recalled, and its caller can still persist the actual acknowledgement.
     try{bridge.postMessage(JSON.stringify({action:request.action,arguments:request.arguments,requestId}));}
