@@ -171,6 +171,11 @@ class HandsFreeSession(
     private fun handle(text: String) {
         if (!RuntimeMode.isCurrent(runtimeGeneration)) { finish(); return }
         handler.removeCallbacks(timeout)
+        if (VoiceCommandLength.exceedsLimit(text)) {
+            cancelPending("Command was too long; the pending action was not executed.")
+            say("That command was too long. Nothing was executed. Try Hey ICARUS again with a shorter command.")
+            return
+        }
         val command = HandsFreeCommands.parse(text)
         // Explicit stop/home always wins, including while awaiting confirmation.
         if (command?.action in setOf("stop_listening", "go_home", "close_app", "cancel", "unsupported_force_stop")) {
@@ -231,7 +236,7 @@ class HandsFreeSession(
                     c.requestMethod = "POST"; c.connectTimeout = 10000; c.readTimeout = 70000; c.doOutput = true
                     c.setRequestProperty("Authorization", "Bearer ${session.token}")
                     c.setRequestProperty("Content-Type", "application/json")
-                    c.outputStream.use { it.write(JSONObject().put("command", text.take(1000))
+                    c.outputStream.use { it.write(JSONObject().put("command", text)
                         .put("conversationId", session.conversationId ?: JSONObject.NULL)
                         .put("temporary", session.temporary).put("clientTurnId", clientTurnId)
                         .toString().toByteArray(Charsets.UTF_8)) }
