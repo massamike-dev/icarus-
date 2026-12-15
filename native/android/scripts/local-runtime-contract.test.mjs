@@ -74,3 +74,17 @@ test('inference does not retain a conversation or silently call a hosted provide
   assert.doesNotMatch(model,/HttpURLConnection|\/api\/chat|Authorization/);
   assert.match(model,/MessageDigest\.getInstance\("SHA-256"\)/);
 });
+
+test('oversized voice commands cancel pending confirmation before parsing or interpretation',()=>{
+  const handle=voice.slice(voice.indexOf('private fun handle(text: String)'),voice.indexOf('private fun interpret(text: String)'));
+  const guard=handle.indexOf('if (VoiceCommandLength.exceedsLimit(text))');
+  assert.ok(guard>=0,'Voice input must have an early length guard');
+  assert.ok(guard<handle.indexOf('HandsFreeCommands.parse(text)'));
+  assert.ok(guard<handle.indexOf('HandsFreeCommands.confirms(text)'));
+  assert.match(handle.slice(guard),/cancelPending\("Command was too long; the pending action was not executed\."\)\s+say\("That command was too long\. Nothing was executed\. Try Hey ICARUS again with a shorter command\."\)\s+return/);
+});
+
+test('cloud interpretation sends the complete accepted command',()=>{
+  assert.match(voice,/JSONObject\(\)\.put\("command", text\)/);
+  assert.doesNotMatch(voice,/text\.take\(1000\)/);
+});
