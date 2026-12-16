@@ -3,9 +3,9 @@ import {api,isLocalMode} from './local-core.js';
 import {IntelligenceMode} from './intelligence-mode.jsx';
 
 export function Memory({request=api,local=isLocalMode(),onStartChat}){
-  const [items,setItems]=useState([]),[phase,setPhase]=useState('loading'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+  const [items,setItems]=useState([]),[phase,setPhase]=useState('loading'),[error,setError]=useState(''),[busy,setBusy]=useState(false),[notice,setNotice]=useState(''),[saving,setSaving]=useState(false);
   const [query,setQuery]=useState('');
-  const alive=useRef(false),locked=useRef(false),searchField=useRef(null),refreshButton=useRef(null),focusAfterRemoval=useRef(false);
+  const memoryField=useRef(null),focusAfterSave=useRef(false),alive=useRef(false),locked=useRef(false),searchField=useRef(null),refreshButton=useRef(null),focusAfterRemoval=useRef(false);
   const load=async()=>{
     setPhase('loading');setError('');
     try{const result=await request('/memories');
@@ -15,16 +15,23 @@ export function Memory({request=api,local=isLocalMode(),onStartChat}){
   };
   useEffect(()=>{alive.current=true;load();return()=>{alive.current=false;};},[request]);
   useEffect(()=>{if(!busy&&focusAfterRemoval.current){focusAfterRemoval.current=false;refreshButton.current?.focus();}},[busy]);
+  useEffect(()=>{
+    if(busy||!focusAfterSave.current)return;
+    focusAfterSave.current=false;
+    const input=memoryField.current,active=document.activeElement;
+    // Return to entry after a save, but respect navigation elsewhere while waiting.
+    if(active===document.body||input?.form?.contains(active))input?.focus();
+  },[busy]);
   const add=async event=>{
     event.preventDefault();if(locked.current)return;
     const input=event.currentTarget.elements.content,content=input.value.trim();
     if(!content){setError('Enter something to remember.');input.focus();return;}
-    locked.current=true;setBusy(true);setError('');setNotice('');
+    locked.current=true;setBusy(true);setSaving(true);setError('');setNotice('');
     try{const result=await request('/memories',{method:'POST',body:JSON.stringify({content})});
       if(!result.memory||typeof result.memory.id!=='string'||result.memory.content!==content)throw Error('The save was not confirmed. Refresh before trying again.');
       if(!alive.current)return;
       input.value='';setQuery('');setNotice(local?'Saved on this device.':'Saved to your signed-in account.');await load();
-    }catch(e){if(alive.current)setError(e.message);}finally{locked.current=false;if(alive.current)setBusy(false);}
+    }catch(e){if(alive.current)setError(e.message);}finally{locked.current=false;if(alive.current){focusAfterSave.current=true;setSaving(false);setBusy(false);}}
   };
   const remove=async id=>{
     if(locked.current)return;locked.current=true;setBusy(true);setError('');setNotice('');
@@ -42,8 +49,8 @@ export function Memory({request=api,local=isLocalMode(),onStartChat}){
   return <section className="workspace memory-workspace"><p className="eyebrow">{local?'ON-DEVICE MEMORY':'ACCOUNT MEMORY'}</p><h1>Your context, under your control.</h1>
     <p>{local?'These memories stay on this phone. Memories saved in your account appear after sign-in to the same cloud workspace.':'These memories belong to your signed-in account. On-device memories remain separate.'}</p>
     <p>Use Remember to save a detail explicitly. Ordinary chats do not automatically become saved memories.</p>
-    <form noValidate className="memory-add" onSubmit={add}><input name="content" maxLength={4000} aria-label="Something ICARUS should remember" placeholder="Something ICARUS should remember" disabled={busy} required/><button className="primary" disabled={busy||phase!=='ready'}>Remember</button></form>
-    {notice&&<p role="status">{notice}</p>}{error&&<div className="error" role="alert">{error}</div>}
+    <form noValidate className="memory-add" aria-busy={saving} onSubmit={add}><input ref={memoryField} name="content" maxLength={4000} aria-label="Something ICARUS should remember" placeholder="Something ICARUS should remember" disabled={busy} required/><button className="primary" disabled={busy||phase!=='ready'}>Remember</button></form>
+    {(saving||notice)&&<p role="status">{saving?'Saving memory…':notice}</p>}{error&&<div className="error" role="alert">{error}</div>}
     {phase==='ready'&&items.length>0&&<div className="workspace-filter">
       <input ref={searchField} type="text" aria-label="Search memories" placeholder="Search memories" value={query} onChange={event=>setQuery(event.target.value)}/>
       {query&&<button className="secondary" onClick={()=>{setQuery('');searchField.current?.focus();}}>Clear search</button>}

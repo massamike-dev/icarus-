@@ -36,3 +36,68 @@ test('pending deletion prevents duplicates and waits for refreshed evidence',asy
 test('unmount during deletion prevents a follow-up read or focus change',async()=>{
  const a=await mount({hold:true});try{a.forget();await wait(()=>a.deletes()===1);a.w.unmountMemory();a.release();await new Promise(r=>setTimeout(r,30));assert.equal(a.reads(),1);assert.equal(a.w.document.querySelector('section'),null);}finally{a.dom.window.close();}
 });
+
+async function mountSave({local=false,fail=false,unconfirmed=false,reloadFail=false}={}){
+ const dom=new JSDOM('<div id="root"></div><button id="outside">Outside</button>',{url:'https://icarus.test/',runScripts:'outside-only'}),w=dom.window;
+ let posts=0,reads=0,release,items=[];
+ w.memoryLocal=local;
+ w.memoryRequest=async(path,options={})=>{
+  if(options.method==='POST'){
+   posts++;await new Promise(r=>release=r);
+   if(fail)throw Error('Save unavailable');
+   if(unconfirmed)return {};
+   const memory={id:'saved',content:JSON.parse(options.body).content};items=[memory];return {memory};
+  }
+  reads++;if(reloadFail&&reads>1)throw Error('Refresh unavailable');return {memories:items};
+ };
+ w.eval(code);
+ const button=()=>[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Remember');
+ await wait(()=>button()&&!button().disabled);
+ const input=w.document.querySelector('[name=content]'),form=input.form;
+ input.value='Remember this detail';button().focus();
+ const submit=()=>form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+ return {dom,w,input,button,submit,release:()=>release(),posts:()=>posts,reads:()=>reads};
+}
+test('memory save announces progress, prevents duplicate submission, then restores entry focus',async()=>{
+ for(const local of [true,false]){
+  const a=await mountSave({local});try{
+   a.submit();a.submit();await wait(()=>a.button().disabled);
+   assert.equal(a.posts(),1);
+   assert.match(a.w.document.querySelector('[role=status]')?.textContent||'',/Saving memory/);
+   assert.equal(a.input.form.getAttribute('aria-busy'),'true');
+   a.release();await wait(()=>!a.button().disabled);
+   assert.equal(a.w.document.activeElement,a.input);assert.equal(a.input.value,'');
+   assert.match(a.w.document.querySelector('[role=status]').textContent,local?/Saved on this device/:/Saved to your signed-in account/);
+  }finally{a.dom.window.close();}
+ }
+});
+test('failed or unconfirmed saves preserve the draft, announce error and restore focus',async()=>{
+ for(const options of [{fail:true},{unconfirmed:true}]){
+  const a=await mountSave(options);try{
+   a.submit();await wait(()=>a.button().disabled);a.release();await wait(()=>!a.button().disabled);
+   assert.equal(a.w.document.activeElement,a.input);assert.equal(a.input.value,'Remember this detail');
+   assert.ok(a.w.document.querySelector('[role=alert]'));assert.equal(a.w.document.querySelector('[role=status]'),null);
+   assert.equal(a.posts(),1);assert.equal(a.reads(),1);
+  }finally{a.dom.window.close();}
+ }
+});
+test('confirmed save with failed refresh still restores focus without resending',async()=>{
+ const a=await mountSave({reloadFail:true});try{
+  a.submit();await wait(()=>a.button().disabled);a.release();await wait(()=>a.w.document.querySelector('[role=alert]'));
+  await wait(()=>!a.input.disabled);assert.equal(a.w.document.activeElement,a.input);assert.equal(a.input.value,'');
+  assert.match(a.w.document.querySelector('[role=status]').textContent,/Saved to/);assert.equal(a.posts(),1);
+ }finally{a.dom.window.close();}
+});
+test('save completion preserves focus moved outside the form',async()=>{
+ const a=await mountSave();try{
+  a.submit();await wait(()=>a.button().disabled);const outside=a.w.document.getElementById('outside');outside.focus();
+  a.release();await wait(()=>!a.button().disabled);assert.equal(a.w.document.activeElement,outside);
+ }finally{a.dom.window.close();}
+});
+test('unmounted save does not reload or focus its removed field',async()=>{
+ const a=await mountSave();try{
+  a.submit();await wait(()=>a.button().disabled);a.w.unmountMemory();
+  const outside=a.w.document.getElementById('outside');outside.focus();a.release();await new Promise(r=>setTimeout(r,30));
+  assert.equal(a.reads(),1);assert.equal(a.w.document.activeElement,outside);
+ }finally{a.dom.window.close();}
+});
