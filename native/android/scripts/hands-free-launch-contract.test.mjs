@@ -36,7 +36,7 @@ test('Home is deterministic navigation, never force stop; stop listening overrid
   assert.match(session, /"go_home", "close_app" ->[\s\S]*?resolveApp\(c.value\) == null[\s\S]*?Intent\(Intent.ACTION_MAIN\).addCategory\(Intent.CATEGORY_HOME\)/);
   assert.doesNotMatch(session, /forceStopPackage|killBackgroundProcesses|am force-stop/);
   assert.match(session, /val command = HandsFreeCommands.parse\(text\)[\s\S]*?"stop_listening", "go_home", "close_app", "cancel", "unsupported_force_stop"[\s\S]*?cancelPending[\s\S]*?execute\(ProposedAction\(checkNotNull\(command\)\)\)[\s\S]*?val previous = pending/);
-  assert.match(policy, /action in setOf\("make_call", "navigate_to", "set_timer"\)/);
+  assert.match(policy, /action in setOf\("make_call", "open_dialer", "navigate_to", "set_timer"\)/);
   assert.match(policy, /modelInterpreted && action !in setOf\("get_battery", "cancel"\)/);
 });
 

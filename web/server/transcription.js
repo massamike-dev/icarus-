@@ -21,5 +21,8 @@ export async function transcribe(req, env, fetchImpl) {
   if (!response.ok) throw fail(502,'transcription_unavailable');
   const {text} = await response.json();
   if (typeof text !== 'string' || !text.trim()) throw fail(422,'no_speech');
-  return {text:text.trim().slice(0,1000)};
+  const transcript = text.trim();
+  // Never discard trailing corrections or cancellation instructions.
+  if (transcript.length > 1000) throw fail(422,'transcript_too_long');
+  return {text:transcript};
 }

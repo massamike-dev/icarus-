@@ -29,6 +29,7 @@ class WakeWordService : Service() {
     private var session: HandsFreeSession? = null
     private var generation = 0L
     private var armedAt = 0L
+    private var armedElapsed = 0L
     private var wakeEngineStartMs = 0L
     private var wakeToTurnMs = -1L
     private var lastTurnAt = 0L
@@ -40,21 +41,24 @@ class WakeWordService : Service() {
     private val monitor = object : Runnable {
         override fun run() {
             if (stopping) return
-            if (session == null && listenerState != "ERROR") {
+            if (session == null && !recoveryScheduled && listenerState !in setOf("ERROR", "REARMING")) {
                 val audio = engine.diagnostics()
                 val age = audio.optLong("audioAgeMs", -1)
-                val stalled = System.currentTimeMillis() - armedAt > 5000 &&
-                    (!audio.optBoolean("engineRunning") || age < 0 || age > 5000)
+                val now = SystemClock.elapsedRealtime()
+                // A stale silencing flag cannot tell us whether samples still arrive.
+                // Allow a fresh detection to release the recorder and post its turn.
+                val fresh = age in 0L..5000L
+                val stalled = now - armedElapsed > 5000L && !fresh
                 when {
+                    stalled -> {
+                        scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
+                    }
                     audio.optBoolean("microphoneSilenced") -> {
                         listenerState = "MICROPHONE_BLOCKED"
                         updateNotification("Android is silencing the microphone. Stop other listeners or recordings, then retry.")
                     }
-                    stalled -> {
-                        scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
-                    }
-                    else -> {
-                        recoveryPolicy.recordHealthy(System.currentTimeMillis())
+                    audio.optBoolean("engineRunning") && fresh -> {
+                        recoveryPolicy.recordHealthy(now)
                         listenerState = "LISTENING"
                         lastError = null
                         updateNotification("Listening for “Hey ICARUS” or “Little Light”")
@@ -108,8 +112,9 @@ class WakeWordService : Service() {
             }
         }.onSuccess {
             wakeEngineStartMs = SystemClock.elapsedRealtime() - startingAt
-            listenerState = "LISTENING"
-            updateNotification(lastError ?: "Listening for “Hey ICARUS” or “Little Light”")
+            armedElapsed = startingAt + wakeEngineStartMs
+            // The monitor announces listening after the first live audio samples.
+            updateNotification("Starting wake-word microphone…")
         }.onFailure { error ->
             scheduleRecovery(error.message ?: "Wake listener could not start")
         }
@@ -156,8 +161,17 @@ class WakeWordService : Service() {
             updateNotification(value.lowercase().replace('_', ' '))
         }, {
             session = null
-            releaseTurnLock()
-            mainHandler.postDelayed(::armEngine, 350)
+            listenerState = "REARMING"
+            updateNotification("Restarting wake-word microphone…")
+            val completedGeneration = generation
+            // Keep the CPU awake across the screen-off handoff to the recorder.
+            mainHandler.postDelayed({
+                if (!stopping && session == null) {
+                    try {
+                        if (generation == completedGeneration) armEngine()
+                    } finally { releaseTurnLock() }
+                }
+            }, 350)
         }, { message ->
             lastError = message
             updateNotification(message)

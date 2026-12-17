@@ -107,7 +107,7 @@ class HandsFreeSession(
         if (!RuntimeMode.isCurrent(runtimeGeneration)) { finish(); return }
         stopCapture()
         val captureId = captures.start()
-        transition(if (pending == null) "CAPTURING" else "AWAITING_CONFIRMATION", 20000)
+        transition("STARTING_CAPTURE", 20000)
         runCatching {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 captureFailed(captureId, "Android speech recognition is unavailable. Enable or install a speech recognition service.")
@@ -116,7 +116,15 @@ class HandsFreeSession(
             val r = SpeechRecognizer.createSpeechRecognizer(context)
             recognizer = r
             r.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(p: Bundle?) = Unit
+                override fun onReadyForSpeech(p: Bundle?) {
+                    if (closed || recognizer !== r || phase != "STARTING_CAPTURE") return
+                    transition(if (pending == null) "CAPTURING" else "AWAITING_CONFIRMATION", 20000)
+                    runCatching {
+                        val tone = android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 35)
+                        handler.postDelayed({ tone.release() }, 180)
+                        tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 70)
+                    }
+                }
                 override fun onBeginningOfSpeech() = Unit
                 override fun onRmsChanged(v: Float) = Unit
                 override fun onBufferReceived(b: ByteArray?) = Unit
@@ -163,6 +171,11 @@ class HandsFreeSession(
     private fun handle(text: String) {
         if (!RuntimeMode.isCurrent(runtimeGeneration)) { finish(); return }
         handler.removeCallbacks(timeout)
+        if (VoiceCommandLength.exceedsLimit(text)) {
+            cancelPending("Command was too long; the pending action was not executed.")
+            say("That command was too long. Nothing was executed. Try Hey ICARUS again with a shorter command.")
+            return
+        }
         val command = HandsFreeCommands.parse(text)
         // Explicit stop/home always wins, including while awaiting confirmation.
         if (command?.action in setOf("stop_listening", "go_home", "close_app", "cancel", "unsupported_force_stop")) {
@@ -223,7 +236,7 @@ class HandsFreeSession(
                     c.requestMethod = "POST"; c.connectTimeout = 10000; c.readTimeout = 70000; c.doOutput = true
                     c.setRequestProperty("Authorization", "Bearer ${session.token}")
                     c.setRequestProperty("Content-Type", "application/json")
-                    c.outputStream.use { it.write(JSONObject().put("command", text.take(1000))
+                    c.outputStream.use { it.write(JSONObject().put("command", text)
                         .put("conversationId", session.conversationId ?: JSONObject.NULL)
                         .put("temporary", session.temporary).put("clientTurnId", clientTurnId)
                         .toString().toByteArray(Charsets.UTF_8)) }
@@ -305,6 +318,7 @@ class HandsFreeSession(
             // Never allow an AI result to suppress confirmation or supply a misleading summary.
             pending = proposed
             val question = when (c.action) {
+                "open_dialer" -> if (c.value.isBlank()) "Open the dialer?" else "Open the dialer for ${c.value}?"
                 "make_call" -> "Call ${c.value}?"
                 "navigate_to" -> "Request navigation to ${c.value}?"
                 "set_timer" -> "Request a timer for ${c.value} seconds?"
@@ -444,6 +458,10 @@ class HandsFreeSession(
                 "unsupported_force_stop" -> "I can't force-stop apps. I can return to the home screen."
                 "stop_listening" -> { WakeWordService.setEnabled(context, false); "Hands-free listening is off. Enable it in ICARUS to start again." }
                 "departure" -> DepartureWarnings.schedule(context, c.value.toInt())
+                "get_time" -> {
+                    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date())
+                    "It's $time."
+                }
                 "get_battery" -> "Battery is ${context.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)} percent."
                 "toggle_flashlight" -> {
                     require(c.value in setOf("on", "off"))
@@ -504,9 +522,10 @@ class HandsFreeSession(
                 if (c.action == "close_app" && resolveApp(c.value) == null) return "Say the exact name of one installed app."
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             }
-            "make_call" -> {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) throw SecurityException()
-                val number = if (Regex("\\+?[0-9 ()-]{3,}").matches(c.value)) c.value else {
+            "open_dialer", "make_call" -> {
+                val preview = c.action == "open_dialer"
+                if (!preview && ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) throw SecurityException()
+                val number = if (preview && c.value.isBlank()) "" else if (Regex("\\+?[0-9 ()-]{3,}").matches(c.value)) c.value else {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) throw SecurityException()
                     val numbers = mutableSetOf<String>()
                     context.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
@@ -516,7 +535,9 @@ class HandsFreeSession(
                     if (numbers.size != 1) return "I need one exact contact with one number. Say the full contact name or phone number."
                     numbers.single()
                 }
-                Intent(Intent.ACTION_CALL, Uri.parse("tel:${Uri.encode(number)}"))
+                Intent(if (preview) Intent.ACTION_DIAL else Intent.ACTION_CALL).apply {
+                    if (number.isNotBlank()) data = Uri.fromParts("tel", number, null)
+                }
             }
             "navigate_to" -> { require(c.value.isNotBlank()); Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${Uri.encode(c.value)}")) }
             "set_timer" -> {
@@ -568,7 +589,7 @@ class HandsFreeSession(
     private fun timedOut() {
         when (phase) {
             "INITIALIZING_VOICE" -> speechFailed("Android speech output did not initialize within 15 seconds. Check text-to-speech settings.")
-            "CAPTURING", "AWAITING_CONFIRMATION" -> {
+            "STARTING_CAPTURE", "CAPTURING", "AWAITING_CONFIRMATION" -> {
                 stopCapture()
                 cancelPending("Confirmation timed out; the action was not executed.")
                 onError("Android speech recognition did not return a result within 20 seconds.")

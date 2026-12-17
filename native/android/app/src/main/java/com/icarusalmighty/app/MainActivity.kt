@@ -225,7 +225,16 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest, error: WebResourceError?) {
-                if (request.isForMainFrame) showLoadError()
+                if (!request.isForMainFrame) return
+                val cloud = RuntimeMode.cloudOrigin()
+                if (!BuildConfig.PRIVATE_TEST && RuntimeMode.current(this@MainActivity) == RuntimeMode.CLOUD &&
+                    cloud != null && TrustedWebPolicy.isTrustedUrl(request.url.toString(), cloud) &&
+                    error?.errorCode in setOf(WebViewClient.ERROR_HOST_LOOKUP, WebViewClient.ERROR_CONNECT, WebViewClient.ERROR_TIMEOUT)) {
+                    RuntimeMode.set(this@MainActivity, RuntimeMode.LOCAL)
+                    loadIcarus()
+                    return
+                }
+                showLoadError()
             }
 
             override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest, response: WebResourceResponse?) {

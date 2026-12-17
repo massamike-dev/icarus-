@@ -49,3 +49,8 @@ test('app launch cancellation and finalization have distinct instructions',()=>{
   assert.equal(final['Confirm or cancel'],undefined);
   assert.equal(final['Cancel action'],undefined);
 });
+
+test('automatic recovery and normal wake rearming are distinguishable from a stopped listener',()=>{
+  assert.match(rows({listenerState:'RECOVERING'})['Voice stage'],/Recovering/);
+  assert.match(rows({listenerState:'REARMING'})['Voice stage'],/Restarting/);
+});

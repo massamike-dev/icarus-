@@ -29,3 +29,17 @@ test('configured Premium features enforce server checks and developer grants byp
  env.ICARUS_PREMIUM_GRANT_USER_IDS=a.user.id;
  assert.equal((await post(`${base}/api/chat`,{message:'test'},a.token)).status,200);
 }));
+
+test('only the configured owner account receives voice diagnostics access',()=>withServer(async(base,store,env)=>{
+ const register=async email=>(await post(base+'/api/auth/register',{email,password:'long-enough-password',voiceDiagnostics:true})).json();
+ const owner=await register('first@example.com');
+ const other=await register('second@example.com');
+ const access=async account=>{
+   const res=await fetch(base+'/api/me',{headers:{authorization:'Bearer '+account.token}});
+   return (await res.json()).user.voiceDiagnostics;
+ };
+ assert.equal(await access(owner),undefined);
+ env.ICARUS_OWNER_USER_ID=owner.user.id;
+ assert.equal(await access(owner),true);
+ assert.equal(await access(other),undefined);
+}));

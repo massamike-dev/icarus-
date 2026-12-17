@@ -153,3 +153,36 @@ test('Home acknowledgement never masks live cancellation or error instructions',
   assert.deepEqual(app.errors,[]);
  }finally{app.dom.window.close();}
 });
+
+test('Home reports live wake input, stale samples, recovery and the next command separately',async()=>{
+  const app=await mount();
+  try{
+    const cue=()=>app.w.document.querySelector('.dashboard-mic-cue')?.textContent;
+    const label=()=>app.w.document.querySelector('#dashboard-voice-status').textContent;
+    const talk=app.w.document.querySelector('.dashboard-talk');
+    await waitFor(()=>!talk.disabled);
+    const live={listenerState:'LISTENING',engineRunning:true,recorderActive:true,audioReceived:true,
+      audioAgeMs:10,microphoneSilenced:false,commandTurnActive:false};
+    await app.broadcast(live);
+    assert.equal(cue(),'Ready');
+    for(const patch of [{audioAgeMs:5001},{audioAgeMs:-1},{audioReceived:false},{engineRunning:false},
+                        {microphoneSilenced:true},{recorderActive:false},{commandTurnActive:true}]){
+      await app.broadcast({...live,...patch});
+      assert.notEqual(cue(),'Ready');
+      assert.doesNotMatch(label(),/Waiting for “Hey ICARUS/);
+    }
+    for(const listenerState of ['RECOVERING','REARMING']){
+      await app.broadcast({...live,listenerState});
+      assert.equal(cue(),'Restarting');
+      assert.match(label(),/Restarting/);
+      assert.equal(talk.disabled,true);
+    }
+    await app.broadcast({...live,audioAgeMs:5000});
+    assert.equal(cue(),'Ready');
+    assert.equal(talk.disabled,false);
+    await app.broadcast({listenerState:'CAPTURING',commandTurnActive:true,recorderActive:false,audioAgeMs:6500});
+    assert.equal(cue(),'Listening');
+    assert.match(label(),/Listening to your command/);
+    assert.ok(!app.requests.some(p=>p.action==='start_voice_turn'));
+  }finally{app.dom.window.close();}
+});

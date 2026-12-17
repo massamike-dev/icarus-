@@ -1,19 +1,23 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {readDeviceStatus,subscribeNative} from './device-actions';
 import {getNativeTransport} from './native-transport.js';
+import {useCharacter} from './companion-appearance.jsx';
 import {LilIcarus3D} from './lil-icarus-3d.jsx';
 import './companion.css';
 import {Mic, MicOff} from 'lucide-react';
 
 const preferenceKey='icarus_companion_preferences';
-const activeStages=new Set(['STARTING','PREPARING_VOICE','INITIALIZING_VOICE','ACKNOWLEDGING','CAPTURING','AWAITING_CONFIRMATION','LISTENING_FOR_CANCEL','FINALIZING_APP_LAUNCH','INTERPRETING','EXECUTING','SPEAKING']);
+const activeStages=new Set(['STARTING','RECOVERING','REARMING','PREPARING_VOICE','INITIALIZING_VOICE','ACKNOWLEDGING','STARTING_CAPTURE','CAPTURING','AWAITING_CONFIRMATION','LISTENING_FOR_CANCEL','FINALIZING_APP_LAUNCH','INTERPRETING','EXECUTING','SPEAKING']);
 const companionMotions=new Set(['idle','preparing','listening','thinking','speaking','confirm','error']);
 const stages={
   STARTING:['preparing','Starting the wake listener.'],
+  RECOVERING:['preparing','Restarting the wake microphone after an interruption.'],
+  REARMING:['preparing','Restarting the wake microphone after your command.'],
   LISTENING:['idle','Waiting for “Hey ICARUS.”'],
   PREPARING_VOICE:['preparing','Preparing my voice.'],
   INITIALIZING_VOICE:['preparing','Starting speech.'],
   ACKNOWLEDGING:['speaking','Acknowledging your request.'],
+  STARTING_CAPTURE:['preparing','Opening the command microphone.'],
   CAPTURING:['listening','Listening to your command.'],
   AWAITING_CONFIRMATION:['listening','Say yes to confirm the action ICARUS read out, or cancel.'],
   LISTENING_FOR_CANCEL:['listening','Say cancel now to stop the pending app launch.'],
@@ -34,6 +38,17 @@ function voiceView(status,available){
   if(!wake)return{phase:'idle',label:'Voice status is unavailable. Open Voice to check the connection.',canTalk:false};
   if(wake.permissionGranted===false)return{phase:'error',label:'Allow microphone access in Android settings.',canTalk:false};
   if(wake.enabled!==true)return{phase:'idle',label:'Enable hands-free in Voice, then tap Talk now.',canTalk:false};
+  if(wake.listenerState==='LISTENING'){
+    // The native state can lag behind the recorder during a handoff.
+    if(wake.commandTurnActive===true)return{phase:'preparing',label:'Voice turn in progress.',canTalk:false};
+    if(wake.microphoneSilenced===true)return{phase:'error',label:stages.MICROPHONE_BLOCKED[1],canTalk:false};
+    if(wake.audioAgeMs>5000)return{phase:'error',label:stages.AUDIO_STALLED[1],canTalk:false};
+    const ready=status.connected===true&&wake.permissionGranted===true&&wake.engineRunning===true&&
+      wake.recorderActive===true&&wake.audioReceived===true&&wake.microphoneSilenced===false&&
+      Number.isFinite(wake.audioAgeMs)&&wake.audioAgeMs>=0;
+    return{phase:'idle',ready,label:ready?stages.LISTENING[1]:'Waiting for microphone input.',
+      canTalk:status.connected===true&&wake.talkNowSupported===true};
+  }
   const [phase,label]=stages[wake.listenerState]||['idle','Voice status is unknown. Check Voice for details.'];
   return{phase,label,canTalk:status.connected===true&&wake.talkNowSupported===true&&Object.hasOwn(stages,wake.listenerState)&&!activeStages.has(wake.listenerState)&&wake.listenerState!=='STOPPED'};
 }
@@ -41,9 +56,12 @@ function voiceView(status,available){
 // This single companion belongs to the authenticated shell. It displays native
 // state; opening, moving or restoring it never requests microphone access.
 export function IcarusCompanion({onNavigate,presentation='floating'}){
+  const head = useCharacter() === 'light';
+  const characterName = head ? 'Little Light' : 'Lil ICARUS';
   const[prefs,setPrefs]=useState(preferences),[open,setOpen]=useState(false),[tucked,setTucked]=useState(false);
   const[status,setStatus]=useState(null),[available,setAvailable]=useState(Boolean(getNativeTransport()));
   const[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[modelReady,setModelReady]=useState(false),[modelFailed,setModelFailed]=useState(false),[posterFailed,setPosterFailed]=useState(false),[activityMotion,setActivityMotion]=useState(null);
+  useEffect(()=>{setPosterFailed(false);setModelReady(false);},[head]);
   const dock=useRef(null),figure=useRef(null),restore=useRef(null),pending=useRef(null),timeout=useRef(null),activityTimeout=useRef(null),mounted=useRef(false);
   const currentStatus=useRef(null),visible=useRef(false),refresh=useRef(()=>{}),focusAfterHide=useRef(false);
   visible.current=!prefs.hidden&&(!tucked||presentation==='dashboard');
@@ -141,7 +159,9 @@ export function IcarusCompanion({onNavigate,presentation='floating'}){
   if (available && status?.connected && wake) {
     if (wake.permissionGranted === false || wake.enabled === false || wake.listenerState === 'STOPPED') cue = 'Mic off';
     else if (view.phase === 'error') cue = 'Check microphone';
-    else if (wake.listenerState === 'LISTENING' && wake.recorderActive === true) cue = 'Ready';
+    else if (view.ready) cue = 'Ready';
+    else if (wake.listenerState === 'RECOVERING' || wake.listenerState === 'REARMING') cue = 'Restarting';
+    else if (wake.listenerState === 'LISTENING' && view.phase === 'idle') cue = 'Waiting';
     else cue = {listening:'Listening', preparing:'Starting', thinking:'Working', speaking:'Speaking'}[view.phase] || cue;
   }
   const CueIcon = cue === 'Mic off' ? MicOff : Mic;
@@ -159,18 +179,18 @@ export function IcarusCompanion({onNavigate,presentation='floating'}){
         <button type="button" className="companion-voice" onClick={()=>{setOpen(false);onNavigate('voice');}}>Open Voice controls</button>
         <div className="companion-tools"><button type="button" onClick={()=>setPrefs(p=>({...p,side:'left'}))} disabled={prefs.side==='left'} aria-label="Move ICARUS to the left">← Left</button><button type="button" onClick={()=>setPrefs(p=>({...p,side:'right'}))} disabled={prefs.side==='right'} aria-label="Move ICARUS to the right">Right →</button><button type="button" onClick={hide}>Hide ICARUS</button></div>
       </section>}
-      <button ref={figure} type="button" className="companion-figure" onClick={()=>setOpen(value=>!value)} aria-label="Open ICARUS companion" aria-expanded={open} aria-controls="icarus-companion-panel" title={presentation==='dashboard'?'Lil ICARUS voice and controls':modelFailed?'ICARUS artwork; animated 3D unavailable':'ICARUS companion'}>
-        {presentation!=='dashboard'&&!modelFailed&&<LilIcarus3D motion={motion} onReady={()=>setModelReady(true)} onError={()=>setModelFailed(true)}/>}
-        {!posterFailed&&(presentation==='dashboard'||!modelReady||modelFailed)&&<img className="companion-poster" src={presentation==='dashboard'?'/brand/lil-icarus-soft-gold.webp':'/brand/icarus-companion.png'} alt="" width="96" height="112" onError={()=>setPosterFailed(true)}/>}
+      <button ref={figure} type="button" className="companion-figure" onClick={()=>setOpen(value=>!value)} aria-label="Open ICARUS companion" aria-expanded={open} aria-controls="icarus-companion-panel" title={characterName + ' voice and controls'}>
+        {!head&&presentation!=='dashboard'&&!modelFailed&&<LilIcarus3D motion={motion} onReady={()=>setModelReady(true)} onError={()=>setModelFailed(true)}/>}
+        {!posterFailed&&(head||presentation==='dashboard'||!modelReady||modelFailed)&&<img className={head?"companion-poster little-light-portrait":"companion-poster"} src={head?'/brand/little-light.webp':presentation==='dashboard'?'/brand/lil-icarus-soft-gold.webp':'/brand/icarus-companion.png'} alt="" width="96" height="112" onError={()=>setPosterFailed(true)}/>}
         {posterFailed&&<img className="companion-fallback-crest" src="/brand/icarus-crest.svg" alt=""/>}
         <span className="companion-state-dot" aria-hidden="true"/>
-        {presentation!=='dashboard'&&<span className="companion-dock-label" aria-hidden="true">Lil ICARUS · Voice & controls</span>}
+        {presentation!=='dashboard'&&<span className="companion-dock-label" aria-hidden="true">{characterName} · Voice & controls</span>}
       </button>
       {presentation==='dashboard'&&<div className="dashboard-voice">
         {available && <div className="dashboard-mic-cue" data-listening={cue === 'Listening'} role="status">
           <CueIcon aria-hidden="true"/><strong>{cue}</strong>
         </div>}
-        <p className="companion-caption">Tap Lil ICARUS for voice & controls</p>
+        <p className="companion-caption">Tap {characterName} for voice & controls</p>
         <button type="button" className="dashboard-talk" aria-label="Talk now from Home" disabled={!view.canTalk||busy} aria-busy={busy} aria-describedby="dashboard-voice-status" onClick={talk}><Mic aria-hidden="true" strokeWidth={1.7}/><span>{busy?'Starting voice…':'Talk now'}</span></button>
         <p id="dashboard-voice-status" className="dashboard-voice-status" role="status">{view.label}{!view.canTalk&&!busy&&<button type="button" onClick={()=>onNavigate('voice')}>Voice controls</button>}</p>
         {message&&<p className="dashboard-voice-feedback" role="status">{message}</p>}

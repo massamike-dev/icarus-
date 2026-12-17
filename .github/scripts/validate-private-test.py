@@ -14,7 +14,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 
-PRODUCTION_HOSTS = {"icarusassistant.com", "www.icarusassistant.com", "icarus-assistant.onrender.com"}
+PRODUCTION_HOSTS = {"icarusassistant.com", "www.icarusassistant.com", "icarus-assistant.onrender.com", "icarusassistant.base44.app"}
 ANDROID_APP_GRADLE = Path(__file__).resolve().parents[2] / "native/android/app/build.gradle.kts"
 
 

@@ -17,7 +17,11 @@ import {canUseChecklist, testingChecklist} from './testing-checklist.js';
 const json = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
 const body = async req => { const chunks=[]; let size=0; for await (const chunk of req) { size+=chunk.length; if(size>1_000_000) throw Object.assign(new Error('request_too_large'),{status:413}); chunks.push(chunk); } return JSON.parse(Buffer.concat(chunks).toString() || '{}'); };
 const bearer = req => req.headers.authorization?.replace(/^Bearer\s+/i, '');
-const safeUser = (user,env) => ({ id:user.id, email:user.email, name:user.name, entitlement:entitlementFor(user,env) });
+export function voiceDiagnosticsAccess(user, env) {
+  const ownerId = env.ICARUS_OWNER_USER_ID?.trim();
+  return ownerId && user.id === ownerId ? {voiceDiagnostics:true} : {};
+}
+const safeUser = (user,env) => ({ id:user.id, email:user.email, name:user.name, ...voiceDiagnosticsAccess(user,env), entitlement:entitlementFor(user,env) });
 export function createHandler({ store, env=process.env, publicDir, fetchImpl=fetch }) {
   const conversations=conversationService(store);
   const integrations=integrationService({store,env,fetchImpl});
