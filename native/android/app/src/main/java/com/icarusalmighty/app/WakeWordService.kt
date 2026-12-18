@@ -46,12 +46,12 @@ class WakeWordService : Service() {
                 val stalled = System.currentTimeMillis() - armedAt > 5000 &&
                     (!audio.optBoolean("engineRunning") || age < 0 || age > 5000)
                 when {
+                    stalled -> {
+                        scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
+                    }
                     audio.optBoolean("microphoneSilenced") -> {
                         listenerState = "MICROPHONE_BLOCKED"
                         updateNotification("Android is silencing the microphone. Stop other listeners or recordings, then retry.")
-                    }
-                    stalled -> {
-                        scheduleRecovery("Wake audio stalled; ICARUS is restarting the microphone.")
                     }
                     audio.optBoolean("engineRunning") && age in 0L..5000L -> {
                         recoveryPolicy.recordHealthy(System.currentTimeMillis())
@@ -240,7 +240,8 @@ class WakeWordService : Service() {
             .setContentTitle(if (BuildConfig.PRIVATE_TEST) "ICARUS Test" else "I.C.A.R.U.S.")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_icarus_presence)
+            .setColor(0xFF62C6E8.toInt())
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(0, "Stop listening", stop)

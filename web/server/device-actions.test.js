@@ -195,3 +195,94 @@ test('invalid proposals fail before bridge access and caller mutation cannot alt
   const sent=requests.find(p=>p.action);assert.equal(sent.arguments.destination,'Arlington');
   reply(sent,{destination:'Arlington',executionStatus:'request_accepted'});assert.match(await pending,/accepted/);
 });
+
+test('explicit call acknowledgements must match the reviewed number, allowing only formatting changes',async()=>{
+  const cases=[
+    ['+1 (202) 555-0100','+12025550100',true],
+    ['202-555-0100','(202) 555 0100',true],
+    ['+1 202 555 0100','+1 202 555 0101',false],
+    ['+1 202 555 0100','12025550100',false],
+    ['2025550100','+12025550100',false],
+    ['2025550100','( ) -',false],
+    ['2025550100',2025550100,false],
+    ['2025550100','2025550100;123',false]
+  ];
+  for(const [value,number,accepted] of cases){
+    const {host,requests,reply}=device();
+    const pending=executeProposal({action:'make_call',value},host);await tick();
+    const sent=requests.find(p=>p.action);assert.equal(sent.arguments.number,value);
+    reply(sent,{number,requestAccepted:true,executionStatus:'request_accepted'});
+    const message=await pending;
+    assert.match(message,accepted?/not independently verified/:/Completion is unknown/);
+    assert.equal(requests.filter(p=>p.action).length,1);
+    assert.equal(host.ICARUS_NATIVE_RESULT,undefined);
+  }
+});
+
+test('contact call acknowledgements retain native resolution without claiming completed calls',async()=>{
+  const {host,requests,reply}=device();
+  const pending=executeProposal({action:'make_call',value:'Test Contact'},host);await tick();
+  const sent=requests.find(p=>p.action);assert.equal(sent.arguments.contact,'Test Contact');
+  reply(sent,{number:'+1 202 555 0100',requestAccepted:true,executionStatus:'request_accepted'});
+  assert.match(await pending,/not independently verified/);
+});
+
+test('connection changes after dispatch cannot confirm an action or resend it',async()=>{
+  for(const change of ['replace','remove','upgrade']){
+    const {host,requests,reply}=device();
+    if(change==='upgrade'){host.IcarusNative=host.ICARUS_NATIVE_CHANNEL;delete host.ICARUS_NATIVE_CHANNEL;}
+    const pending=executeProposal({action:'toggle_flashlight',value:'on'},host,100);
+    await tick();const sent=requests.find(p=>p.action);assert.ok(sent);
+    const replacement=[];
+    if(change==='remove')delete host.ICARUS_NATIVE_CHANNEL;
+    else host.ICARUS_NATIVE_CHANNEL={postMessage:raw=>replacement.push(JSON.parse(raw))};
+    // Unrelated acknowledgements must not consume the outstanding request.
+    reply({requestId:'unrelated'},{enabled:true});
+    reply(sent,{enabled:true});
+    assert.match(await pending,/connection changed.*unknown.*before retrying/i);
+    assert.equal(requests.filter(p=>p.action).length,1);
+    assert.equal(replacement.length,0);
+    assert.equal(host.ICARUS_NATIVE_RESULT,undefined);
+  }
+});
+
+test('a fresh action can verify a replacement bridge after an uncertain result',async()=>{
+  const first=device(),second=device();
+  const pending=executeProposal({action:'get_battery'},first.host,100);
+  await tick();const oldRequest=first.requests.find(p=>p.action);
+  first.host.ICARUS_NATIVE_CHANNEL={postMessage(raw){
+    const request=JSON.parse(raw);second.requests.push(request);
+    if(request.bridgeRequest)first.host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,actionProtocolVersion:1});
+  }};
+  first.reply(oldRequest,{level:90,charging:true});
+  assert.match(await pending,/unknown/);
+  const next=executeProposal({action:'get_battery'},first.host,100);await tick();
+  first.reply(oldRequest,{level:90,charging:true});
+  first.reply(second.requests.find(p=>p.action),{level:40,charging:false});
+  assert.match(await next,/Battery: 40%/);
+  assert.equal(second.requests.filter(p=>p.action).length,1);
+  assert.equal(first.host.ICARUS_NATIVE_RESULT,undefined);
+});
+
+test('app launch acknowledgement must name the reviewed app, allowing case and surrounding whitespace',async()=>{
+  const cases=[
+    ['Maps','Maps',true],
+    ['maps','Maps',true],
+    ['  MAPS  ','Maps',true],
+    ['Maps','Messages',false],
+    ['Maps','Maps Go',false],
+    ['Maps','',false],
+    ['Maps','   ',false],
+    ['Maps',null,false],
+    ['Maps',42,false]
+  ];
+  for(const [value,app,accepted] of cases){
+    const {host,requests,reply}=device();
+    const pending=executeProposal({action:'open_app',value},host,100);
+    await tick();const sent=requests.find(p=>p.action);assert.ok(sent);
+    reply(sent,{app,executionStatus:'request_accepted'});
+    assert.match(await pending,accepted?/not independently verified/:/Completion is unknown/);
+    assert.equal(requests.filter(p=>p.action).length,1,'never retry an uncertain launch');
+    assert.equal(host.ICARUS_NATIVE_RESULT,undefined,'dispose result subscription');
+  }
+});
