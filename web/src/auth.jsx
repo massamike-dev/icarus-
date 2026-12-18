@@ -1,8 +1,76 @@
 import React, {useEffect, useRef, useState} from 'react';
-import {api} from './local-core.js';
+import {api, isLocalMode} from './local-core.js';
 import {IntelligenceMode} from './intelligence-mode.jsx';
+import {PresenceMark} from './icarus-presence.jsx';
 
-export function Auth({onAuth}) {
+const tokenKey = 'icarus_token';
+const nonempty = value => typeof value === 'string' && value.trim().length > 0;
+
+// Startup and a newly issued session use the same check. Retry only the
+// identity lookup, never the login or registration that preceded it.
+export function Auth({onAuth, restore = false}) {
+  const [check, setCheck] = useState(restore ? {} : null);
+  const [problem, setProblem] = useState('');
+  useEffect(() => {
+    if (!check) return;
+    let active = true;
+    const local = isLocalMode();
+    const changed = () => setProblem('Your sign-in changed. Try again to check the current account.');
+    async function verify() {
+      const token = local ? null : localStorage.getItem(tokenKey);
+      if (!check.retry && check.issued && check.issued !== token) return changed();
+      let account;
+      try {
+        const result = await api('/me', {cache:'no-store'});
+        account = result?.user;
+        if (!account || (!nonempty(account.id) && !nonempty(account.name)) ||
+            (account.name != null && typeof account.name !== 'string')) {
+          throw Error('Invalid account response');
+        }
+      } catch (error) {
+        if (!active) return;
+        if (!local && localStorage.getItem(tokenKey) !== token) return changed();
+        if (!local && (!token || error?.status === 401)) {
+          // Removing a token also logs Android voice out. Only invalidate
+          // the session the server actually rejected.
+          if (token) localStorage.removeItem(tokenKey);
+          setCheck(null);
+          return;
+        }
+        setProblem(local ? 'ICARUS could not open this device’s workspace.' :
+          'ICARUS could not verify your sign-in. Check your connection and try again.');
+        return;
+      }
+      if (!active) return;
+      if (!local && localStorage.getItem(tokenKey) !== token) return changed();
+      onAuth(account);
+      if (check.issued && check.issued === token && new URLSearchParams(location.search).get('continue') === 'account-deletion') {
+        location.assign('/account-deletion');
+      }
+    }
+    verify().catch(() => {
+      if (active) setProblem('ICARUS could not access your session. Check your storage settings and try again.');
+    });
+    return () => { active = false; };
+  }, [check, onAuth]);
+
+  if (!check) return <SignIn onIssued={issued => setCheck({issued})}/>;
+  if (!problem) return <div className="loading" role="status">ICARUS INITIALIZING</div>;
+  return <main className="auth">
+    <h1>Unable to open ICARUS</h1>
+    <form onSubmit={event => {
+      event.preventDefault();
+      setProblem('');
+      setCheck({...check, retry:true});
+    }}>
+      <div role="alert" id="session-problem">{problem}</div>
+      <button type="submit" autoFocus className="primary" aria-describedby="session-problem">Try again</button>
+    </form>
+    <IntelligenceMode/>
+  </main>;
+}
+
+function SignIn({onIssued}) {
   const [register, setRegister] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -39,12 +107,14 @@ export function Auth({onAuth}) {
     submitting.current = true;
     setBusy(true);
     try {
+      const previous = localStorage.getItem(tokenKey);
       const result = await api(`/auth/${register && authConfig.registrationEnabled === true ? 'register' : 'login'}`, {
         method:'POST', body:JSON.stringify(form),
       });
-      localStorage.setItem('icarus_token', result.token);
-      onAuth((await api('/me')).user);
-      if (new URLSearchParams(location.search).get('continue') === 'account-deletion') location.assign('/account-deletion');
+      if (localStorage.getItem(tokenKey) !== previous) throw Error('Your sign-in changed. Reload to check the current account.');
+      if (!nonempty(result?.token)) throw Error('Sign-in was not confirmed. Please try again.');
+      localStorage.setItem(tokenKey, result.token);
+      onIssued(result.token);
     } catch (failure) {
       setError(failure.message || 'Unable to sign in. Please try again.');
     } finally {
@@ -55,7 +125,7 @@ export function Auth({onAuth}) {
 
   return <main className="auth">
     <img src="/brand/icarus-app-icon.png" alt="ICARUS crest"/>
-    <p>{authConfig.privateTest ? 'ICARUS TEST · PRIVATE ACCESS' : 'I.C.A.R.U.S. COMMAND SYSTEM'}</p>
+    <p><PresenceMark/>{authConfig.privateTest ? 'ICARUS TEST · PRIVATE ACCESS' : 'I.C.A.R.U.S. COMMAND SYSTEM'}</p>
     <h1>{register ? 'Create secure access' : authConfig.privateTest ? 'Sign in to ICARUS Test' : 'Welcome back'}</h1>
     {authConfig.privateTest && <p>Use your private test sign-in. Your regular ICARUS account and saved chats stay separate.</p>}
     <form noValidate onSubmit={submit} aria-busy={busy}>

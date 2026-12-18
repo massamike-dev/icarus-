@@ -10,7 +10,7 @@ const code=bundle.output.find(x=>x.type==='chunk'&&x.isEntry).code;
 const waitFor=async condition=>{for(let i=0;i<100;i++){if(condition())return;await new Promise(r=>setTimeout(r,10));}assert.fail('Companion did not reach expected state');};
 const button=(w,label)=>[...w.document.querySelectorAll('button')].find(b=>b.getAttribute('aria-label')===label||b.textContent===label);
 
-async function mount({native=true,enabled=true,supported=true,visible=true}={}){
+async function mount({native=true,enabled=true,supported=true,visible=true,character=null}={}){
   const dom=new JSDOM('<div id="root"></div>',{url:'https://icarus.test',runScripts:'outside-only',pretendToBeVisual:true});
   const w=dom.window,requests=[],errors=[];
   let state={connected:true,actionProtocolVersion:1,wakeWord:{enabled,permissionGranted:true,talkNowSupported:supported,listenerState:'LISTENING'}};
@@ -22,6 +22,7 @@ async function mount({native=true,enabled=true,supported=true,visible=true}={}){
     const p=JSON.parse(raw);requests.push(p);
     if(p.bridgeRequest)setTimeout(()=>w.ICARUS_NATIVE_STATUS?.(JSON.stringify({...state,requestId:p.requestId})),0);
   }};
+  if(character)w.localStorage.setItem('icarus_companion_character',character);
   w.eval(code);
   await waitFor(()=>w.document.querySelector('.companion-figure'));
   const click=async label=>{const b=button(w,label);assert.ok(b,`Missing ${label}`);b.click();await new Promise(r=>setTimeout(r,20));};
@@ -152,4 +153,48 @@ test('Home acknowledgement never masks live cancellation or error instructions',
   assert.match(app.w.document.querySelector('#dashboard-voice-status').textContent,/blocking microphone/);
   assert.deepEqual(app.errors,[]);
  }finally{app.dom.window.close();}
+});
+
+
+test('ICARUS Core defaults to the full-helmet art and retains the diamond in Home, Chat, and restore',async()=>{
+  const app=await mount({native:false});
+  try{
+    const w=app.w;
+    assert.equal(w.document.querySelector('.companion-dashboard .companion-poster').getAttribute('src'),'/brand/lil-icarus-soft-gold.webp');
+    assert.equal(w.document.querySelectorAll('.presence-diamond').length,1);
+    assert.equal(w.document.querySelector('.presence-diamond').getAttribute('aria-hidden'),'true');
+    await app.click('Chat');
+    assert.equal(w.document.querySelectorAll('.presence-diamond').length,1);
+    assert.equal(w.document.querySelector('.presence-diamond').dataset.presenceState,'idle');
+    w.dispatchEvent(new w.CustomEvent('icarus-companion-motion',{detail:{motion:'thinking'}}));
+    await waitFor(()=>w.document.querySelector('.presence-diamond').dataset.presenceState==='thinking');
+    w.dispatchEvent(new w.CustomEvent('icarus-companion-motion',{detail:{motion:'confirm'}}));
+    await waitFor(()=>w.document.querySelector('.presence-diamond').dataset.presenceState==='confirm');
+    await app.click('Open ICARUS companion');await app.click('Hide ICARUS');
+    assert.ok(button(w,'Show ICARUS companion').querySelector('.presence-mark'));
+    await app.click('Show ICARUS companion');
+    assert.equal(w.document.querySelectorAll('.presence-diamond').length,1);
+    assert.deepEqual(app.errors,[]);
+  }finally{app.dom.window.close();}
+});
+
+test('saved Little Light preference remains available, diamond follows native voice errors and capture',async()=>{
+  const app=await mount({character:'light'});
+  try{
+    const w=app.w;
+    assert.equal(w.document.querySelector('.companion-poster').getAttribute('src'),'/brand/little-light.webp');
+    await app.click('Open ICARUS companion');
+    await waitFor(()=>w.document.querySelector('.companion-status').textContent.includes('Waiting for'));
+    w.dispatchEvent(new w.CustomEvent('icarus-companion-motion',{detail:{motion:'confirm'}}));
+    await app.broadcast({listenerState:'CAPTURING'});
+    assert.equal(w.document.querySelector('.presence-diamond').dataset.presenceState,'listening');
+    await app.broadcast({listenerState:'INTERPRETING'});
+    assert.equal(w.document.querySelector('.presence-diamond').dataset.presenceState,'thinking');
+    await app.broadcast({listenerState:'SPEAKING'});
+    assert.equal(w.document.querySelector('.presence-diamond').dataset.presenceState,'speaking');
+    await app.broadcast({listenerState:'MICROPHONE_BLOCKED'});
+    assert.equal(w.document.querySelector('.presence-diamond').dataset.presenceState,'error');
+    assert.match(w.document.querySelector('.companion-status').textContent,/blocking microphone/);
+    assert.deepEqual(app.errors,[]);
+  }finally{app.dom.window.close();}
 });
