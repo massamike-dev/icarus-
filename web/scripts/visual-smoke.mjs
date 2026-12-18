@@ -12,7 +12,7 @@ const browser=await chromium.launch({headless:true,channel:process.env.PLAYWRIGH
 const report={fixture:'simulated native responses; no physical phone or live accounts',screenshots:[],checks:[],consoleErrors:[]};
 const origin='https://appassets.androidplatform.net';
 const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml','.glb':'model/gltf-binary'};
-async function setup(width,height,{native=true,reduced=false}={}){
+async function setup(width,height,{native=true,reduced=false,character=null}={}){
  const context=await browser.newContext({viewport:{width,height},deviceScaleFactor:1,reducedMotion:reduced?'reduce':'no-preference'});
  await context.route('**/*',async route=>{
   const url=new URL(route.request().url());
@@ -31,13 +31,23 @@ async function setup(width,height,{native=true,reduced=false}={}){
    setTimeout(()=>window.ICARUS_NATIVE_RESULT?.(JSON.stringify({requestId:request.requestId,ok:false,error:'fixture_unsupported',message:'This device feature is not simulated by browser QA.'})),10);
   }};
  });
+ if(character)await context.addInitScript(value=>localStorage.setItem('icarus_companion_character',value),character);
  const page=await context.newPage();
  page.on('pageerror',error=>report.consoleErrors.push(String(error)));
  await page.goto(origin+'/assets/web/index.html');await page.locator('#dashboard-title').waitFor();
  await page.locator('.companion-poster').evaluate(image=>image.decode());
- assert.match(await page.locator('.companion-poster').getAttribute('src'),/little-light.webp$/);
- const mask=await page.locator('.little-light-portrait').evaluate(image=>getComputedStyle(image).maskImage);
- assert.match(mask,/radial-gradient/,'Little Light must blend into the scene');
+ assert.match(await page.locator('.companion-poster').getAttribute('src'),character==='light'?/little-light.webp$/:/lil-icarus-soft-gold.webp$/);
+ if(character==='light'){
+  const mask=await page.locator('.little-light-portrait').evaluate(image=>getComputedStyle(image).maskImage);
+  assert.match(mask,/radial-gradient/,'Little Light must blend into the scene');
+ }
+ const diamond=page.locator('.presence-diamond');assert.equal(await diamond.count(),1);
+ const geometry=await page.locator('.companion-figure').evaluate(figure=>{
+  const {left,right,top,bottom}=figure.getBoundingClientRect(),frame=figure.querySelector('.presence-diamond').getBoundingClientRect(),art=figure.querySelector('img').getBoundingClientRect();
+  return {contained:frame.left>=left-1&&frame.right<=right+1&&frame.top>=top-1&&frame.bottom<=bottom+1,
+    aligned:Math.abs((frame.left+frame.right)-(art.left+art.right))/2<=2};
+ });
+ assert.ok(geometry.contained&&geometry.aligned,'Centered diamond must fit with the companion artwork');
  const art=await page.locator('.companion-figure').evaluate(figure=>{const image=figure.querySelector('img');const a=figure.getBoundingClientRect(),b=image.getBoundingClientRect();return{figure:{top:a.top,bottom:a.bottom,height:a.height},image:{top:b.top,bottom:b.bottom,height:b.height}};});
  assert.ok(art.image.top>=art.figure.top-1&&art.image.bottom<=art.figure.bottom+1,'The full gold character must fit inside its scene without clipping');
  return{context,page};
@@ -155,7 +165,7 @@ try{
  await page.getByRole('button',{name:'Talk now from Home',exact:true}).click();
  await page.locator('.dashboard-talk:disabled').waitFor();
  assert.equal(await page.evaluate(()=>window.__qaNativeRequests.filter(r=>r.action==='start_voice_turn').length),1);
- await page.locator('.icarus-companion[data-phase="listening"]').waitFor();await shot(page,'home-listening-393x852');
+ await page.locator('.icarus-companion[data-phase="listening"]').waitFor();await page.locator('.presence-diamond[data-presence-state="listening"]').waitFor();await shot(page,'home-listening-393x852');
  report.checks.push('Home ideas transfer drafts without sending','Escape closes companion and restores focus','Memory saves explicit sample locally','Voice consent Cancel sends no command','Home Talk now dispatches once and blocks during capture');
  await context.close();
  for(const [width,height] of [[320,568],[430,932],[1440,1000]]){
@@ -174,7 +184,13 @@ try{
  assert.equal(await reduced.page.locator('.companion-dashboard').isVisible(),true);
  await reduced.page.getByRole('button',{name:'Clear message',exact:true}).click();
  assert.equal(await reduced.page.getByRole('textbox',{name:'Message ICARUS',exact:true}).inputValue(),'');
+ await reduced.page.evaluate(()=>window.dispatchEvent(new CustomEvent('icarus-companion-motion',{detail:{motion:'thinking'}})));
+ await reduced.page.locator('.presence-diamond[data-presence-state="thinking"]').waitFor();
+ assert.equal(await reduced.page.locator('.presence-diamond').evaluate(el=>getComputedStyle(el).animationName),'none');
  await shot(reduced.page,'home-no-device-reduced-motion');await reduced.context.close();
+ const alternate=await setup(393,852,{native:false,reduced:true,character:'light'});
+ await shot(alternate.page,'home-little-light-option');await alternate.context.close();
+ report.checks.push('ICARUS Core frame fits and aligns across screen sizes','Explicit Little Light choice retained','Reduced motion disables state animation');
  report.checks.push('Four mobile navigation destinations remain available','Typing on Home preserves layout','Clear resets and focuses draft','No-device voice remains disabled','Reduced-motion layout verified');
  for(const [width,height] of [[393,852],[852,393]]){
   const {context,page}=await setup(width,height);
