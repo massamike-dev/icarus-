@@ -3,6 +3,7 @@ import {readDeviceStatus,subscribeNative} from './device-actions';
 import {getNativeTransport} from './native-transport.js';
 import {useCharacter} from './companion-appearance.jsx';
 import {LilIcarus3D} from './lil-icarus-3d.jsx';
+import {PresenceFrame, PresenceMark} from './icarus-presence.jsx';
 import './companion.css';
 import {Mic, MicOff} from 'lucide-react';
 
@@ -150,11 +151,13 @@ export function IcarusCompanion({onNavigate,presentation='floating'}){
     else cue = {listening:'Listening', preparing:'Starting', thinking:'Working', speaking:'Speaking'}[view.phase] || cue;
   }
   const CueIcon = cue === 'Mic off' ? MicOff : Mic;
-  const motion=activityMotion||(message.startsWith('Android accepted')?'confirm':view.phase);
+  // Native voice state takes priority over chat animation. Acceptance of Talk now
+  // is not completion and must never mask an error or cancellation instruction.
+  const motion=view.phase!=='idle'?view.phase:(activityMotion||(busy?'preparing':'idle'));
   const hide=()=>{focusAfterHide.current=true;setOpen(false);setPrefs(p=>({...p,hidden:true}));};
   const show=()=>{focusAfterHide.current=true;setPrefs(p=>({...p,hidden:false}));};
-  return <div ref={dock} className={`icarus-companion companion-${prefs.side} companion-${presentation}`} data-phase={view.phase} hidden={tucked&&presentation!=='dashboard'}>
-    {prefs.hidden?<button ref={restore} type="button" className="companion-restore" onClick={show} aria-label="Show ICARUS companion">ICARUS</button>:<>
+  return <div ref={dock} className={`icarus-companion companion-${prefs.side} companion-${presentation}`} data-phase={view.phase} data-motion={motion} hidden={tucked&&presentation!=='dashboard'}>
+    {prefs.hidden?<button ref={restore} type="button" className="companion-restore" onClick={show} aria-label="Show ICARUS companion"><PresenceMark/>ICARUS</button>:<>
       {open&&<section className="companion-panel" id="icarus-companion-panel" aria-labelledby="icarus-companion-title">
         <div className="companion-heading"><h2 id="icarus-companion-title">ICARUS</h2><button type="button" className="companion-close" onClick={()=>{setOpen(false);figure.current?.focus();}} aria-label="Close ICARUS companion panel">×</button></div>
         <p className="companion-status" role="status">{view.label}</p>
@@ -165,10 +168,10 @@ export function IcarusCompanion({onNavigate,presentation='floating'}){
         <div className="companion-tools"><button type="button" onClick={()=>setPrefs(p=>({...p,side:'left'}))} disabled={prefs.side==='left'} aria-label="Move ICARUS to the left">← Left</button><button type="button" onClick={()=>setPrefs(p=>({...p,side:'right'}))} disabled={prefs.side==='right'} aria-label="Move ICARUS to the right">Right →</button><button type="button" onClick={hide}>Hide ICARUS</button></div>
       </section>}
       <button ref={figure} type="button" className="companion-figure" onClick={()=>setOpen(value=>!value)} aria-label="Open ICARUS companion" aria-expanded={open} aria-controls="icarus-companion-panel" title={characterName + ' voice and controls'}>
+        <PresenceFrame motion={motion}/>
         {!head&&presentation!=='dashboard'&&!modelFailed&&<LilIcarus3D motion={motion} onReady={()=>setModelReady(true)} onError={()=>setModelFailed(true)}/>}
         {!posterFailed&&(head||presentation==='dashboard'||!modelReady||modelFailed)&&<img className={head?"companion-poster little-light-portrait":"companion-poster"} src={head?'/brand/little-light.webp':presentation==='dashboard'?'/brand/lil-icarus-soft-gold.webp':'/brand/icarus-companion.png'} alt="" width="96" height="112" onError={()=>setPosterFailed(true)}/>}
         {posterFailed&&<img className="companion-fallback-crest" src="/brand/icarus-crest.svg" alt=""/>}
-        <span className="companion-state-dot" aria-hidden="true"/>
         {presentation!=='dashboard'&&<span className="companion-dock-label" aria-hidden="true">{characterName} · Voice & controls</span>}
       </button>
       {presentation==='dashboard'&&<div className="dashboard-voice">
