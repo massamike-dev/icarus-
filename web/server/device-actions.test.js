@@ -263,3 +263,26 @@ test('a fresh action can verify a replacement bridge after an uncertain result',
   assert.equal(second.requests.filter(p=>p.action).length,1);
   assert.equal(first.host.ICARUS_NATIVE_RESULT,undefined);
 });
+
+test('app launch acknowledgement must name the reviewed app, allowing case and surrounding whitespace',async()=>{
+  const cases=[
+    ['Maps','Maps',true],
+    ['maps','Maps',true],
+    ['  MAPS  ','Maps',true],
+    ['Maps','Messages',false],
+    ['Maps','Maps Go',false],
+    ['Maps','',false],
+    ['Maps','   ',false],
+    ['Maps',null,false],
+    ['Maps',42,false]
+  ];
+  for(const [value,app,accepted] of cases){
+    const {host,requests,reply}=device();
+    const pending=executeProposal({action:'open_app',value},host,100);
+    await tick();const sent=requests.find(p=>p.action);assert.ok(sent);
+    reply(sent,{app,executionStatus:'request_accepted'});
+    assert.match(await pending,accepted?/not independently verified/:/Completion is unknown/);
+    assert.equal(requests.filter(p=>p.action).length,1,'never retry an uncertain launch');
+    assert.equal(host.ICARUS_NATIVE_RESULT,undefined,'dispose result subscription');
+  }
+});
