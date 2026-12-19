@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createBillingHandler } from './billing-app.js';
 import { emptyStore } from './store.js';
@@ -40,8 +40,18 @@ async function withServer(fn, overrides={}){
   };
   const server=createServer(createBillingHandler({store,env:{...env,...overrides},fetchImpl}));
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
-  const base='http://127.0.0.1:'+server.address().port;
-  const request=(path,options={})=>fetch(base+path,{redirect:'manual',...options,headers:{host:'icarus.test',...options.headers}});
+  // Use node:http because fetch may replace a supplied Host with the
+  // loopback host. Simulate the exact production virtual host without TLS
+  // termination or a real provider connection.
+  const request=(path,options={})=>new Promise((resolve,reject)=>{
+    const req=httpRequest({hostname:'127.0.0.1',port:server.address().port,path,
+      method:options.method||'GET',headers:{host:'icarus.test',...options.headers}},res=>{
+      const chunks=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);
+      res.on('end',()=>{const headers=new Headers();for(let i=0;i<res.rawHeaders.length;i+=2)headers.append(res.rawHeaders[i],res.rawHeaders[i+1]);
+        resolve(new Response(Buffer.concat(chunks),{status:res.statusCode,headers}));});
+    });
+    req.on('error',reject);req.end(options.body);
+  });
   const cookieFor=(response,name)=>response.headers.getSetCookie().find(c=>c.startsWith(name+'='))?.split(';')[0];
   async function start(){
     const r=await request('/api/auth/google/start');assert.equal(r.status,303);
