@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import {api, isLocalMode} from './local-core.js';
 import {IntelligenceMode} from './intelligence-mode.jsx';
 import {PresenceMark} from './icarus-presence.jsx';
+import {getNativeTransport} from './native-transport.js';
 
 const tokenKey = 'icarus_token';
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
@@ -140,8 +141,53 @@ function SignIn({onIssued}) {
     </form>
     <div role="status">{!ready ? 'Loading account options…' : busy ? (register ? 'Creating your account…' : 'Signing in…') : ''}</div>
     {authConfig.registrationEnabled === true && <button className="text-button" disabled={busy} onClick={() => {setRegister(!register); setError('');}}>{register ? 'I already have an account' : 'Create an account'}</button>}
+    {authConfig.googleSignInEnabled === true && !authConfig.privateTest && !isLocalMode() && !getNativeTransport() && <a className="text-button" href={'/api/auth/google/start'+(new URLSearchParams(location.search).get('continue')==='account-deletion'?'?continue=account-deletion':'')}>Continue with Google</a>}
     {authConfig.passwordRecoveryEnabled && !authConfig.privateTest && <a className="text-button" href="/forgot-password">Forgot password?</a>}
     <IntelligenceMode/>
     <p className="legal-links"><a href="/privacy-policy">Privacy</a> · <a href="/account-deletion">Account deletion</a></p>
+  </main>;
+}
+
+const googleErrors={
+  google_restart:'Your Google sign-in expired. Start again.',
+  google_invalid_password:'That password did not match your ICARUS account. Try again.',
+  google_account_conflict:'This email is linked to another Google account. Sign in with your ICARUS password.',
+  google_registration_email:'New Google sign-ins require a verified Gmail or Google Workspace address. You can create an ICARUS account with email instead.',
+  google_sign_out_first:'An ICARUS account is already signed in. Return to ICARUS and sign out before switching accounts.',
+  google_sign_in_busy:'Google sign-in is busy. Try again shortly.',
+};
+export function GoogleReturn(){
+  const ready=new URLSearchParams(location.search).get('status')==='ready';
+  const [link,setLink]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+  const pending=useRef(false),password=useRef(null);
+  useEffect(()=>{if(link)password.current?.focus();},[link]);
+  async function finish(event){
+    event.preventDefault();if(!ready||pending.current)return;
+    if(isLocalMode()||getNativeTransport()){setError('Finish Google sign-in in your regular browser.');return;}
+    const previous=localStorage.getItem(tokenKey);
+    if(previous){setError(googleErrors.google_sign_out_first);return;}
+    pending.current=true;setBusy(true);setError('');
+    try{
+      const result=await api('/auth/google/finish',{method:'POST',headers:{authorization:''},body:JSON.stringify(link?{password:password.current.value}:{})});
+      if(!nonempty(result?.token)||localStorage.getItem(tokenKey)!==previous)throw Error('google_sign_out_first');
+      localStorage.setItem(tokenKey,result.token);
+      location.replace(result.continue==='account-deletion'?'/account-deletion':'/');
+    }catch(failure){
+      if(failure.message==='google_link_required'){setLink(true);}
+      else setError(googleErrors[failure.message]||'Could not finish Google sign-in. Try again or return to ICARUS.');
+    }finally{pending.current=false;setBusy(false);}
+  }
+  return <main className="auth">
+    <img src="/brand/icarus-app-icon.png" alt="ICARUS crest"/>
+    <p><PresenceMark/>I.C.A.R.U.S. COMMAND SYSTEM</p>
+    <h1>{link?'Link your existing ICARUS account':'Google sign-in'}</h1>
+    {!ready?<p role="alert">Google sign-in was cancelled or could not be verified. Return to ICARUS and try again.</p>:
+      <form onSubmit={finish} aria-busy={busy}>
+        {link?<><p>Your Google email matches an existing ICARUS account. Confirm its password to keep your original account, chats, memories and access.</p><label htmlFor="google-link-password">Current ICARUS password</label><input ref={password} id="google-link-password" type="password" autoComplete="current-password" required maxLength={1024} disabled={busy}/></>:<p>Continue to your ICARUS account with the Google identity you just verified.</p>}
+        <div role="alert" className="error">{error}</div>
+        <button className="primary" type="submit" disabled={busy}>{busy?'Checking…':link?'Link account and sign in':'Continue to ICARUS'}</button>
+      </form>}
+    <a className="text-button" href="/">Return to ICARUS</a>
+    <a className="text-button" href="/privacy-policy">Privacy</a>
   </main>;
 }
