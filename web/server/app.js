@@ -11,6 +11,7 @@ import { isPrivateTester, privateSessionSecret, privateTestConfig } from './priv
 import { privateApkService } from './private-apk.js';
 import { createRecovery } from './recovery.js';
 import { entitlementFor } from './entitlements.js';
+import { googleSignIn } from './google-sign-in.js';
 import { integrationService } from './integration-service.js';
 import {canUseChecklist, testingChecklist} from './testing-checklist.js';
 
@@ -33,13 +34,15 @@ export function createHandler({ store, env=process.env, publicDir, fetchImpl=fet
   const secret = privateSessionSecret(configuredSecret, privateTest);
   const authenticated = async req => { const user=await authenticateToken(bearer(req),secret,store); return privateTest&&!isPrivateTester(user,privateTest)?null:user; };
   const recovery=createRecovery({store,env,privateTest,fetchImpl,authenticated,secret});
+  const google=googleSignIn({store,env,privateTest,secret,fetchImpl});
   return async (req,res) => {
     res.setHeader('referrer-policy','no-referrer');
     try {
       const url=new URL(req.url,'http://localhost'); const path=url.pathname;
-      if(path==='/forgot-password'||path==='/reset-password'){res.setHeader('cache-control','no-store');res.setHeader('referrer-policy','no-referrer');res.setHeader('x-robots-tag','noindex, nofollow');}
+      if(path==='/forgot-password'||path==='/reset-password'||path==='/google-sign-in'){res.setHeader('cache-control','no-store');res.setHeader('referrer-policy','no-referrer');res.setHeader('x-robots-tag','noindex, nofollow');}
       if (path==='/api/health') return json(res,200,{ok:true,service:'icarus-api',base44:false,...(privateTest?{privateTest:true,...(/^[a-f0-9]{40}$/.test(env.RENDER_GIT_COMMIT||'')?{commitSha:env.RENDER_GIT_COMMIT}:{})}:{})});
-      if (path==='/api/auth/config'&&req.method==='GET') return json(res,200,{privateTest:Boolean(privateTest),registrationEnabled:!privateTest,passwordRecoveryEnabled:recovery.enabled,passwordChangeEnabled:recovery.changeEnabled});
+      if (path==='/api/auth/config'&&req.method==='GET') return json(res,200,{privateTest:Boolean(privateTest),registrationEnabled:!privateTest,passwordRecoveryEnabled:recovery.enabled,passwordChangeEnabled:recovery.changeEnabled,...(google.enabled(req)?{googleSignInEnabled:true}:{})});
+      if(await google.handle(req,res,path,url,{json,body})) return;
       if(await recovery.handle(req,res,path,{json,body})) return;
       if (path==='/api/auth/register' && req.method==='POST') { if(privateTest)return json(res,403,{error:'registration_disabled'}); const input=await body(req); const email=String(input.email||'').trim().toLowerCase(); if(!email.includes('@')) return json(res,400,{error:'valid_email_required'}); let created; await store.update(data=>{ if(data.users.some(u=>u.email===email)) throw Object.assign(new Error('Account exists'),{status:409}); created={id:randomUUID(),email,name:String(input.name||'Michael').trim().slice(0,80),passwordHash:hashPassword(input.password),createdAt:new Date().toISOString()}; data.users.push(created); }); return json(res,201,{token:issueToken(created.id,secret),user:safeUser(created,env)}); }
       if (path==='/api/auth/login' && req.method==='POST') { const input=await body(req); const user=(await store.read()).users.find(u=>u.email===String(input.email||'').trim().toLowerCase()); if(!user||(privateTest&&!isPrivateTester(user,privateTest))||!verifyPassword(input.password,user.passwordHash)) return json(res,401,{error:'invalid_credentials'}); return json(res,200,{token:issueToken(user.id,secret,Date.now(),user.sessionVersion??0),user:safeUser(user,env)}); }

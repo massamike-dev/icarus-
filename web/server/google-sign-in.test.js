@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { createBillingHandler } from './billing-app.js';
+import { emptyStore } from './store.js';
+import { hashPassword } from './auth.js';
+import { googleSignInConfig } from './google-sign-in.js';
+
+const origin='https://icarus.test', clientId='test.apps.googleusercontent.com', ownerId='existing-owner-id';
+const env={NODE_ENV:'test',ICARUS_GOOGLE_CLIENT_ID:clientId,ICARUS_GOOGLE_CLIENT_SECRET:'test-only-secret',
+  ICARUS_GOOGLE_AUTH_ORIGIN:origin,ICARUS_OWNER_USER_ID:ownerId,ICARUS_PREMIUM_GRANT_USER_IDS:ownerId};
+const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048});
+const jwk={...publicKey.export({format:'jwk'}),kid:'test-key',alg:'RS256',use:'sig'};
+function jwt(claims) {
+  const encode=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
+  const unsigned=encode({alg:'RS256',kid:jwk.kid})+'.'+encode(claims);
+  return unsigned+'.'+sign('RSA-SHA256',Buffer.from(unsigned),privateKey).toString('base64url');
+}
+class MemoryStore {
+  constructor(){this.data=emptyStore()}
+  async read(){return structuredClone(this.data)}
+  async update(fn){return fn(this.data)}
+}
+async function withServer(fn, overrides={}){
+  const store=new MemoryStore(), mock={claims:{},exchanges:0,nonce:null,challenge:null};
+  const fetchImpl=async (url,options)=>{
+    if(url==='https://oauth2.googleapis.com/token'){
+      mock.exchanges++;
+      assert.equal(options.redirect,'error');
+      assert.equal(options.body.get('redirect_uri'),origin+'/api/auth/google/callback');
+      assert.equal(options.body.get('client_secret'),env.ICARUS_GOOGLE_CLIENT_SECRET);
+      assert.equal(createHash('sha256').update(options.body.get('code_verifier')).digest('base64url'),mock.challenge);
+      const now=Math.floor(Date.now()/1000);
+      const token=jwt({iss:'https://accounts.google.com',aud:clientId,nonce:mock.nonce,iat:now,exp:now+300,
+        sub:'google-user-123',email:'owner@gmail.com',email_verified:true,name:'Owner',...mock.claims});
+      return Response.json({id_token:mock.badSignature?token.slice(0,token.lastIndexOf('.')+1)+'AAAA':token});
+    }
+    assert.equal(url,'https://www.googleapis.com/oauth2/v3/certs');return Response.json({keys:[jwk]});
+  };
+  const server=createServer(createBillingHandler({store,env:{...env,...overrides},fetchImpl}));
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const base='http://127.0.0.1:'+server.address().port;
+  const request=(path,options={})=>fetch(base+path,{redirect:'manual',...options,headers:{host:'icarus.test',...options.headers}});
+  const cookieFor=(response,name)=>response.headers.getSetCookie().find(c=>c.startsWith(name+'='))?.split(';')[0];
+  async function start(){
+    const r=await request('/api/auth/google/start');assert.equal(r.status,303);
+    const url=new URL(r.headers.get('location'));
+    assert.equal(url.origin,'https://accounts.google.com');assert.equal(url.searchParams.get('code_challenge_method'),'S256');
+    assert.equal(url.searchParams.get('redirect_uri'),origin+'/api/auth/google/callback');
+    assert.equal(url.searchParams.has('client_secret'),false);
+    mock.nonce=url.searchParams.get('nonce');mock.challenge=url.searchParams.get('code_challenge');
+    const cookie=cookieFor(r,'__Host-icarus-google-state');
+    assert.match(r.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);
+    return {cookie,state:url.searchParams.get('state')};
+  }
+  const callback=({state,cookie},custom={})=>request('/api/auth/google/callback?code=test-code&state='+encodeURIComponent(state),{headers:{cookie,...custom}});
+  const finish=(cookie,payload={},headers={})=>request('/api/auth/google/finish',{method:'POST',headers:{cookie,origin,'content-type':'application/json',...headers},body:JSON.stringify(payload)});
+  const complete=async()=>{const r=await callback(await start());assert.equal(r.headers.get('location'),'/google-sign-in?status=ready');return cookieFor(r,'__Host-icarus-google-return');};
+  const me=async token=>{const r=await request('/api/me',{headers:{authorization:'Bearer '+token}});assert.equal(r.status,200);return (await r.json()).user;};
+  try{await fn({store,mock,request,start,callback,finish,complete,me});}
+  finally{await new Promise(r=>server.close(r));}
+}
+test('Google sign-in configuration fails closed and requires one exact HTTPS origin',()=>{
+  assert.equal(googleSignInConfig({},false),null);
+  assert.equal(googleSignInConfig(env,true),null);
+  assert.equal(googleSignInConfig({...env,ICARUS_GOOGLE_AUTH_ORIGIN:'http://icarus.test'},false),null);
+  assert.equal(googleSignInConfig({...env,ICARUS_GOOGLE_AUTH_ORIGIN:origin+'/wrong'},false),null);
+  assert.equal(googleSignInConfig(env,false).redirectUri,origin+'/api/auth/google/callback');
+});
+test('Google sign-in is absent without credentials and on a different host',()=>withServer(async({request})=>{
+  const r=await request('/api/auth/config');assert.equal((await r.json()).googleSignInEnabled,undefined);
+  assert.equal((await request('/api/auth/google/start')).status,404);
+},{ICARUS_GOOGLE_CLIENT_SECRET:''}));
+test('Google callback rejects missing cookie and replayed state',()=>withServer(async({start,callback,mock})=>{
+  const flow=await start();
+  assert.equal((await callback(flow,{cookie:'invalid'})).headers.get('location'),'/google-sign-in?status=restart');
+  assert.equal(mock.exchanges,0);
+  assert.equal((await callback(flow)).headers.get('location'),'/google-sign-in?status=ready');
+  assert.equal((await callback(flow)).headers.get('location'),'/google-sign-in?status=restart');
+  assert.equal(mock.exchanges,1);
+}));
+test('Google verifies nonce, audience, verified email, issuer and signature before creating sessions',()=>withServer(async({start,callback,mock,store})=>{
+  for(const claims of [{nonce:'wrong'},{aud:'wrong'},{email_verified:false},{iss:'https://evil.test'},{exp:1}]){
+    mock.claims=claims;
+    assert.equal((await callback(await start())).headers.get('location'),'/google-sign-in?status=restart');
+  }
+  mock.claims={};mock.badSignature=true;
+  assert.equal((await callback(await start())).headers.get('location'),'/google-sign-in?status=restart');
+  assert.equal(store.data.users.length,0);
+}));
+test('Google creates an ordinary account and finish requires correct origin, no active session and one-use cookie',()=>withServer(async({complete,finish,me,request,store})=>{
+  assert.equal((await (await request('/api/auth/config')).json()).googleSignInEnabled,true);
+  assert.equal((await request('/api/auth/google/start',{headers:{host:'other.test'}})).status,404);
+  const cookie=await complete();
+  assert.equal((await finish(cookie,{}, {origin:'https://evil.test'})).status,403);
+  assert.equal((await finish(cookie,{}, {authorization:'Bearer existing-token'})).status,409);
+  const r=await finish(cookie);assert.equal(r.status,200);
+  const user=await me((await r.json()).token);assert.equal(user.email,'owner@gmail.com');
+  assert.notEqual(user.id,ownerId);assert.equal(user.entitlement.premium,false);assert.equal(user.voiceDiagnostics,undefined);
+  assert.equal(store.data.users[0].googleSubject,'google-user-123');
+  assert.equal(store.data.users[0].passwordHash,undefined);
+  assert.equal((await finish(cookie)).status,401);
+}));
+test('Google account linking needs existing password, preserves immutable account ID, memories and grants',()=>withServer(async({complete,finish,me,mock,store})=>{
+  store.data.users.push({id:ownerId,email:'owner@gmail.com',name:'Existing',passwordHash:hashPassword('existing-password')});
+  store.data.memories.push({userId:ownerId,content:'Saved memory'});
+  const cookie=await complete();
+  let r=await finish(cookie);assert.equal(r.status,409);assert.equal((await r.json()).error,'google_link_required');
+  r=await finish(cookie,{password:'not-the-password'});assert.equal(r.status,401);
+  assert.equal(store.data.users[0].googleSubject,undefined);
+  r=await finish(cookie,{password:'existing-password'});assert.equal(r.status,200);
+  const user=await me((await r.json()).token);assert.equal(user.id,ownerId);
+  assert.equal(user.entitlement.premium,true);assert.equal(user.voiceDiagnostics,true);
+  assert.equal(store.data.memories[0].userId,ownerId);assert.equal(store.data.users.length,1);
+  mock.claims={email:'new@gmail.com'};
+  r=await finish(await complete());assert.equal(r.status,200);
+  assert.equal((await me((await r.json()).token)).id,ownerId);
+  mock.claims={sub:'unrelated-google-user',email:'owner@gmail.com'};
+  r=await finish(await complete(),{password:'existing-password'});assert.equal(r.status,409);
+  assert.equal((await r.json()).error,'google_account_conflict');
+}));
+test('non-authoritative external Google email cannot create an ICARUS account',()=>withServer(async({mock,complete,finish,store})=>{
+  mock.claims={email:'external@example.com'};
+  const r=await finish(await complete());assert.equal(r.status,409);assert.equal((await r.json()).error,'google_registration_email');
+  assert.equal(store.data.users.length,0);
+}));

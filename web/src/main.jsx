@@ -17,7 +17,7 @@ import {PasswordRecovery} from './password-recovery.jsx';
 import {Memory} from './memory.jsx';
 import {PrivateDownload} from './private-download.jsx';
 import {Legal, DeleteAccount} from './legal.jsx';
-import {Auth} from './auth.jsx';
+import {Auth,GoogleReturn} from './auth.jsx';
 import {installVoiceControls} from './native-session';
 import {captureIntegrationCallback} from './integrations-client.js';
 import './glass-pages.css';
@@ -34,6 +34,7 @@ function Overview({page,onNavigate,onStartChat,user}){
 }
 function App(){
   const path=location.pathname;
+  if(path==='/google-sign-in')return <GoogleReturn/>;
   if(path==='/forgot-password'||path==='/reset-password')return <PasswordRecovery reset={path==='/reset-password'}/>;
   if(path==='/privacy-policy'||path==='/privacy'||(isLocalMode()&&new URLSearchParams(location.search).get('view')==='privacy'))return <Legal/>;
   if(path==='/account-deletion')return <DeleteAccount/>;
