@@ -1,3 +1,4 @@
+import {seedAccount} from './fixtures/seed-account.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateCommand,interpretCommand} from './commands.js';
@@ -21,7 +22,7 @@ test('command endpoint requires a valid account and rejects empty commands',asyn
   const post=(path,body,token)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json',...(token?{authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body)});
   try {
     assert.equal((await post('/api/commands/interpret',{command:'call Trisha'})).status,401);
-    const {token}=await(await post('/api/auth/register',{email:'voice@example.com',password:'voice-test-password'})).json();
+    const {token}=await seedAccount(store,{email:'voice@example.com',password:'voice-test-password'});
     assert.equal((await post('/api/commands/interpret',{command:''},token)).status,400);
     const result=await(await post('/api/commands/interpret',{command:'call Trisha'},token)).json();
     assert.equal(result.executionStatus,'not_executed');assert.equal(result.action,'unknown');
