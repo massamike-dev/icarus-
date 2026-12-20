@@ -23,8 +23,9 @@ class MemoryStore {
   async update(fn){return fn(this.data)}
 }
 async function withServer(fn, overrides={}){
-  const store=new MemoryStore(), mock={claims:{},exchanges:0,nonce:null,challenge:null};
+  const store=new MemoryStore(), mail=[], mock={claims:{},exchanges:0,nonce:null,challenge:null};
   const fetchImpl=async (url,options)=>{
+    if(url==='https://api.resend.com/emails'){mail.push(JSON.parse(options.body));return {ok:true};}
     if(url==='https://oauth2.googleapis.com/token'){
       mock.exchanges++;
       assert.equal(options.redirect,'error');
@@ -68,7 +69,7 @@ async function withServer(fn, overrides={}){
   const finish=(cookie,payload={},headers={})=>request('/api/auth/google/finish',{method:'POST',headers:{cookie,origin,'content-type':'application/json',...headers},body:JSON.stringify(payload)});
   const complete=async()=>{const r=await callback(await start());assert.equal(r.headers.get('location'),'/google-sign-in?status=ready');return cookieFor(r,'__Host-icarus-google-return');};
   const me=async token=>{const r=await request('/api/me',{headers:{authorization:'Bearer '+token}});assert.equal(r.status,200);return (await r.json()).user;};
-  try{await fn({store,mock,request,start,callback,finish,complete,me});}
+  try{await fn({store,mock,request,start,callback,finish,complete,me,mail});}
   finally{await new Promise(r=>server.close(r));}
 }
 test('Google sign-in configuration fails closed and requires one exact HTTPS origin',()=>{
@@ -135,3 +136,20 @@ test('non-authoritative external Google email cannot create an ICARUS account',(
   const r=await finish(await complete());assert.equal(r.status,409);assert.equal((await r.json()).error,'google_registration_email');
   assert.equal(store.data.users.length,0);
 }));
+
+test('Google-only account can establish a local password through verified mailbox recovery and retain Google sign-in',()=>withServer(async({complete,finish,me,request,store,mail})=>{
+  const created=await finish(await complete()),session=(await created.json()).token;
+  const initial=await me(session);assert.equal(initial.passwordManagedByGoogle,true);
+  assert.equal(store.data.users[0].recoveryEmailVerifiedFor,'owner@gmail.com');
+  const post=(route,payload)=>request('/api/auth/'+route,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(payload)});
+  const begin=await post('forgot-password',{email:'owner@gmail.com'});assert.equal(begin.status,200);
+  const {challengeId}=await begin.json();assert.equal(mail.length,1);
+  const proof=await post('verify-recovery-code',{email:'owner@gmail.com',challengeId,code:mail[0].text.split('\n')[2]});assert.equal(proof.status,200);
+  const {resetToken}=await proof.json(),password='new-local-password-123';
+  assert.equal((await post('reset-password',{resetToken,password})).status,200);
+  assert.equal((await request('/api/me',{headers:{authorization:'Bearer '+session}})).status,401);
+  const login=await post('login',{email:'owner@gmail.com',password});assert.equal(login.status,200);
+  assert.equal((await me((await login.json()).token)).id,initial.id);
+  const returning=await finish(await complete());assert.equal(returning.status,200);
+  assert.equal((await me((await returning.json()).token)).id,initial.id);
+},{ICARUS_RECOVERY_ORIGIN:origin,ICARUS_RECOVERY_FROM:'accounts@example.test',RESEND_API_KEY:'fixture-only'}));

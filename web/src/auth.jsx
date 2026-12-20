@@ -74,6 +74,10 @@ export function Auth({onAuth, restore = false}) {
 function SignIn({onIssued}) {
   const [register, setRegister] = useState(false);
   const [error, setError] = useState('');
+  const [challenge,setChallenge]=useState('');
+  const [pendingEmail,setPendingEmail]=useState('');
+  const codeField=useRef(null);
+  useEffect(()=>{if(challenge)codeField.current?.focus();},[challenge]);
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   const [authConfig, setAuthConfig] = useState({registrationEnabled:false, privateTest:false});
@@ -96,11 +100,11 @@ function SignIn({onIssued}) {
     setError('');
     const formElement = event.currentTarget;
     const form = Object.fromEntries(new FormData(formElement));
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email || '')) {
+    if (!form.email || form.email.length>254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       setError('Enter a valid email address.'); formElement.elements.namedItem('email').focus(); return;
     }
-    if ((form.password || '').length < 10) {
-      setError('Use a password with at least 10 characters.'); formElement.elements.namedItem('password').focus(); return;
+    if ((form.password || '').length < 10 || (form.password || '').length > 1024) {
+      setError('Use a password between 10 and 1024 characters.'); formElement.elements.namedItem('password').focus(); return;
     }
     if (register && !form.name?.trim()) {
       setError('Enter your name.'); formElement.elements.namedItem('name').focus(); return;
@@ -109,15 +113,19 @@ function SignIn({onIssued}) {
     setBusy(true);
     try {
       const previous = localStorage.getItem(tokenKey);
-      const result = await api(`/auth/${register && authConfig.registrationEnabled === true ? 'register' : 'login'}`, {
-        method:'POST', body:JSON.stringify(form),
-      });
+      const registering=register&&authConfig.registrationEnabled===true;
+      const route=registering?(challenge?'verify-registration':'register'):'login';
+      const payload=registering?(challenge?{email:pendingEmail,name:form.name,password:form.password,challengeId:challenge,code:form.code}:{email:form.email.trim()}):form;
+      const result=await api('/auth/'+route,{method:'POST',body:JSON.stringify(payload)});
+      if(registering&&!challenge&&result?.ok===true&&typeof result.challengeId==='string'&&/^[a-f0-9]{32}$/.test(result.challengeId)){
+        setPendingEmail(form.email.trim());setChallenge(result.challengeId);return;
+      }
       if (localStorage.getItem(tokenKey) !== previous) throw Error('Your sign-in changed. Reload to check the current account.');
       if (!nonempty(result?.token)) throw Error('Sign-in was not confirmed. Please try again.');
       localStorage.setItem(tokenKey, result.token);
       onIssued(result.token);
     } catch (failure) {
-      setError(failure.message || 'Unable to sign in. Please try again.');
+      setError(({try_again_later:'Too many attempts. Please wait before trying again.',invalid_or_expired_code:'The code is invalid or expired. Check your email or start again.',registration_unavailable:'Email registration is temporarily unavailable. Try Google sign-in or try again later.',origin_not_allowed:'Please use the official ICARUS website to create your account.'})[failure.message]||failure.message||'Unable to sign in. Please try again.');
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -132,15 +140,18 @@ function SignIn({onIssued}) {
     <form noValidate onSubmit={submit} aria-busy={busy}>
       {register && <><label htmlFor="auth-name">Name</label><input id="auth-name" name="name" autoComplete="name" required disabled={busy}/></>}
       <label htmlFor="auth-email">Email</label>
-      <input id="auth-email" name="email" type="email" autoComplete="email" autoCapitalize="none" required disabled={busy}/>
+      <input id="auth-email" name="email" type="email" autoComplete="email" autoCapitalize="none" maxLength={254} readOnly={Boolean(challenge)} required disabled={busy}/>
       <label htmlFor="auth-password">Password</label>
-      <input id="auth-password" name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength="10" aria-describedby="auth-password-help" required disabled={busy}/>
-      <small id="auth-password-help">Use at least 10 characters.</small>
+      <input id="auth-password" name="password" type="password" autoComplete={register ? 'new-password' : 'current-password'} minLength="10" maxLength={1024} aria-describedby="auth-password-help" required disabled={busy}/>
+      <small id="auth-password-help">Use 10 to 1024 characters.</small>
+      {challenge&&<><p role="status">If registration is available for this address, a two-word verification code will be emailed. Check your inbox and spam folder. It expires in five minutes.</p><label htmlFor="auth-code">Email verification code</label><input ref={codeField} id="auth-code" name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={64} required disabled={busy}/><small>Enter the two words separated by a space or hyphen.</small></>}
       <div role="alert" className="error">{error.replaceAll('_', ' ')}</div>
-      <button className="primary" disabled={!ready || busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}<span aria-hidden="true">→</span></button>
+      <button className="primary" disabled={!ready || busy}>{busy ? 'Please wait…' : register ? (challenge?'Verify email and create account':'Create account') : 'Sign in'}<span aria-hidden="true">→</span></button>
     </form>
     <div role="status">{!ready ? 'Loading account options…' : busy ? (register ? 'Creating your account…' : 'Signing in…') : ''}</div>
-    {authConfig.registrationEnabled === true && <button className="text-button" disabled={busy} onClick={() => {setRegister(!register); setError('');}}>{register ? 'I already have an account' : 'Create an account'}</button>}
+    {challenge&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setChallenge('');setPendingEmail('');setError('');}}>Start registration again</button>}
+    {authConfig.accountOrigin&&<a className="text-button" href={authConfig.accountOrigin}>Open official ICARUS for registration and password recovery</a>}
+    {authConfig.registrationEnabled === true && <button className="text-button" disabled={busy} onClick={() => {setRegister(!register); setChallenge(''); setPendingEmail(''); setError('');}}>{register ? 'I already have an account' : 'Create an account'}</button>}
     {authConfig.googleSignInEnabled === true && !authConfig.privateTest && !isLocalMode() && !getNativeTransport() && <a className="text-button" href={'/api/auth/google/start'+(new URLSearchParams(location.search).get('continue')==='account-deletion'?'?continue=account-deletion':'')}>Continue with Google</a>}
     {authConfig.passwordRecoveryEnabled && !authConfig.privateTest && <a className="text-button" href="/forgot-password">Forgot password?</a>}
     <IntelligenceMode/>
@@ -155,6 +166,7 @@ const googleErrors={
   google_registration_email:'New Google sign-ins require a verified Gmail or Google Workspace address. You can create an ICARUS account with email instead.',
   google_sign_out_first:'An ICARUS account is already signed in. Return to ICARUS and sign out before switching accounts.',
   google_sign_in_busy:'Google sign-in is busy. Try again shortly.',
+  try_again_later:'Too many password attempts. Please wait before trying again.',
 };
 export function GoogleReturn(){
   const ready=new URLSearchParams(location.search).get('status')==='ready';
@@ -187,6 +199,7 @@ export function GoogleReturn(){
         <div role="alert" className="error">{error}</div>
         <button className="primary" type="submit" disabled={busy}>{busy?'Checking…':link?'Link account and sign in':'Continue to ICARUS'}</button>
       </form>}
+    {link&&<a className="text-button" href="/forgot-password">Forgot your ICARUS password?</a>}
     <a className="text-button" href="/">Return to ICARUS</a>
     <a className="text-button" href="/privacy-policy">Privacy</a>
   </main>;

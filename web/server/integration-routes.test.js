@@ -1,3 +1,4 @@
+import {seedAccount} from './fixtures/seed-account.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -14,13 +15,13 @@ async function fixture(run) {
   };
   try{await run({store,request});}finally{await new Promise(resolve=>server.close(resolve));}
 }
-const register=async(request,email)=>(await request('/auth/register',{method:'POST',data:{email,password:'long-enough-password'}})).body;
+const register=(store,email)=>seedAccount(store,{email,password:'long-enough-password'});
 
-test('integration routes require authentication and expose honest unconfigured status without secrets',()=>fixture(async({request})=>{
+test('integration routes require authentication and expose honest unconfigured status without secrets',()=>fixture(async({request,store})=>{
   for(const [path,method] of [['/integrations','GET'],['/integrations/gmail/connect','POST'],['/integrations/gmail/callback','POST'],['/integrations/gmail/query','POST'],['/integrations/gmail','DELETE']]){
     assert.equal((await request(path,{method,data:method==='POST'?{}:undefined})).status,401);
   }
-  const {token}=await register(request,'integrations@example.test');
+  const {token}=await register(store,'integrations@example.test');
   const result=await request('/integrations',{token});
   assert.equal(result.status,200);
   assert.equal(result.body.integrations.length,10);
@@ -31,7 +32,7 @@ test('integration routes require authentication and expose honest unconfigured s
 }));
 
 test('account deletion clears only the owning integration credentials, states and verification records',()=>fixture(async({request,store})=>{
-  const a=await register(request,'owner-a@example.test'),b=await register(request,'owner-b@example.test');
+  const a=await register(store,'owner-a@example.test'),b=await register(store,'owner-b@example.test');
   for(const field of ['integrationCredentials','integrationOAuthStates','integrationVerification'])store.data[field]=[{userId:a.user.id,integration:'gmail',marker:'a'},{userId:b.user.id,integration:'gmail',marker:'b'}];
   assert.equal((await request('/account',{token:a.token,method:'DELETE'})).status,200);
   for(const field of ['integrationCredentials','integrationOAuthStates','integrationVerification'])assert.deepEqual(store.data[field],[{userId:b.user.id,integration:'gmail',marker:'b'}]);

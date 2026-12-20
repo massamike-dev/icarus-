@@ -7,7 +7,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const bundle=await build({root,logLevel:'silent',define:{'process.env.NODE_ENV':JSON.stringify('production')},build:{write:false,minify:false,lib:{entry:root+'server/fixtures/auth-entry.jsx',formats:['iife'],name:'AuthTest'}}});
 const code=(Array.isArray(bundle)?bundle[0]:bundle).output.find(x=>x.type==='chunk'&&x.isEntry).code;
 async function wait(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,10))}assert.fail('UI did not settle')}
-async function mount({path='/register',privateTest=false,configFailure=false,authFailure=false,hold=false}={}) {
+async function mount({path='/register',privateTest=false,configFailure=false,authFailure=false,hold=false,verification=false}={}) {
  const dom=new JSDOM('<div id="root"></div>',{url:'https://icarus.test'+path,runScripts:'outside-only'}),w=dom.window,requests=[];
  let release;
  w.fetch=async(url,options={})=>{
@@ -15,6 +15,7 @@ async function mount({path='/register',privateTest=false,configFailure=false,aut
   if(url==='/api/auth/config')return {ok:!configFailure,status:503,json:async()=>configFailure?{error:'unavailable'}:{registrationEnabled:!privateTest,privateTest,passwordRecoveryEnabled:true}};
   if(url==='/api/me')return {ok:true,json:async()=>({user:{id:'test-user'}})};
   if(hold)await new Promise(resolve=>{release=resolve});
+  if(verification&&url==='/api/auth/register')return {ok:true,status:202,json:async()=>({ok:true,challengeId:'a'.repeat(32)})};
   return {ok:!authFailure,status:409,json:async()=>authFailure?{error:'Account exists'}:{token:'synthetic-token'}};
  };
  w.eval(code);await wait(()=>w.document.querySelector('form')&&!w.document.querySelector('button.primary').disabled);
@@ -48,4 +49,18 @@ test('server rejection is announced, preserves entries, and permits retry',async
 });
 test('config failure explains recovery without enabling registration',async()=>{
  const a=await mount({configFailure:true});try{assert.match(a.w.document.querySelector('[role=alert]').textContent,/could not be loaded/);assert.equal(a.w.document.querySelector('[name=name]'),null);assert.equal([...a.w.document.querySelectorAll('button')].some(b=>b.textContent==='Create an account'),false);}finally{a.dom.window.close()}
+});
+
+test('verified signup collects the mailbox code before issuing a session',async()=>{
+ const a=await mount({verification:true});try{
+  a.fill();a.submit();await wait(()=>a.w.document.querySelector('#auth-code'));
+  assert.equal(a.w.localStorage.getItem('icarus_token'),null);
+  assert.equal(a.w.document.querySelector('#auth-code').autocomplete,'one-time-code');
+  assert.equal(a.w.document.activeElement.id,'auth-code');
+  assert.deepEqual(JSON.parse(a.requests.find(x=>x.url==='/api/auth/register').options.body),{email:'tester@example.test'});
+  a.w.document.querySelector('#auth-code').value='fos-anemos';a.submit();
+  await wait(()=>a.w.authenticatedUser);
+  const proof=JSON.parse(a.requests.find(x=>x.url==='/api/auth/verify-registration').options.body);
+  assert.equal(proof.challengeId,'a'.repeat(32));assert.equal(proof.code,'fos-anemos');assert.equal(proof.password,'test-password-123');
+ }finally{a.dom.window.close()}
 });
