@@ -1,5 +1,5 @@
 import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'node:crypto';
-import { issueToken, verifyPassword } from './auth.js';
+import { issueToken, passwordAttempt } from './auth.js';
 
 const START='/api/auth/google/start', CALLBACK='/api/auth/google/callback', FINISH='/api/auth/google/finish';
 const STATE_COOKIE='__Host-icarus-google-state', RETURN_COOKIE='__Host-icarus-google-return';
@@ -104,23 +104,30 @@ export function googleSignIn({store,env,privateTest,secret,fetchImpl=fetch,now=D
         const input=await body(req),identity=entry.identity;
         if(typeof input?.password!=='undefined'&&(typeof input.password!=='string'||input.password.length>1024)){json(res,400,{error:'google_invalid_password'});return true;}
         const result=await store.update(data=>{
+          const recordVerifiedEmail=user=>{
+            if(identity.authoritativeEmail&&user.email===identity.email){
+              user.recoveryEmailVerifiedFor=user.email;user.recoveryEmailVerifiedAt=new Date(now()).toISOString();
+            }
+            return {user};
+          };
           const linked=data.users.find(u=>u.googleSubject===identity.sub);
-          if(linked)return {user:linked};
+          if(linked)return recordVerifiedEmail(linked);
           const existing=data.users.find(u=>u.email===identity.email);
           if(existing){
             if(existing.googleSubject)return {error:'google_account_conflict'};
             if(!input?.password)return {error:'google_link_required'};
             ++entry.attempts;
-            if(!verifyPassword(input.password,existing.passwordHash))return {error:'google_invalid_password'};
+            const attempt=passwordAttempt(data,identity.email,input.password,existing,now());
+            if(attempt!=='ok')return {error:attempt==='limited'?'try_again_later':'google_invalid_password'};
             existing.googleSubject=identity.sub;
             existing.googleLinkedAt=new Date(now()).toISOString();
-            return {user:existing};
+            return recordVerifiedEmail(existing);
           }
           if(!identity.authoritativeEmail)return {error:'google_registration_email'};
           const user={id:randomUUID(),email:identity.email,name:identity.name,googleSubject:identity.sub,googleLinkedAt:new Date(now()).toISOString(),createdAt:new Date(now()).toISOString()};
-          data.users.push(user);return {user};
+          data.users.push(user);return recordVerifiedEmail(user);
         });
-        if(!result.user){json(res,result.error==='google_invalid_password'?401:409,{error:result.error});return true;}
+        if(!result.user){json(res,result.error==='google_invalid_password'?401:result.error==='try_again_later'?429:409,{error:result.error});return true;}
         returns.delete(key);res.setHeader('set-cookie',cookie(RETURN_COOKIE));
         json(res,200,{token:issueToken(result.user.id,secret,now(),result.user.sessionVersion??0),continue:entry.continuation});return true;
       }finally{entry.busy=false;}
