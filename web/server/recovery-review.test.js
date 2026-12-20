@@ -1,3 +1,4 @@
+import {seedAccount} from './fixtures/seed-account.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -16,7 +17,7 @@ async function fixture(fn,overrides={}){
  const dir=await mkdtemp(join(tmpdir(),'icarus-review-')),store=new JsonStore(join(dir,'db.json')),messages=[],env={...envBase,...overrides};
  const server=createServer(createBillingHandler({store,env,fetchImpl:async(url,o)=>{assert.equal(url,'https://api.resend.com/emails');messages.push(JSON.parse(o.body));return {ok:true};}}));await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
  const request=async(path,input,token,customOrigin=origin)=>{const r=await fetch(base+'/api/'+path,{method:input?'POST':'GET',headers:{'Content-Type':'application/json',Origin:customOrigin,...(token?{Authorization:`Bearer ${token}`}:{})},...(input?{body:JSON.stringify(input)}:{})});return {status:r.status,data:await r.json()};};
- const register=async(address=email,verified=true)=>{const r=await request('auth/register',{email:address,password:oldPassword});assert.equal(r.status,201);if(verified)await store.update(d=>{const u=d.users.find(u=>u.email===address);u.recoveryEmailVerifiedAt=new Date().toISOString();u.recoveryEmailVerifiedFor=address;});return r.data;};
+ const register=(address=email,verified=true)=>seedAccount(store,{email:address,password:oldPassword},{secret,verified});
  const forgot=async(address=email)=>{const r=await request('auth/forgot-password',{email:address});await new Promise(r=>setImmediate(r));return r;};
  const challenge=async(address=email)=>{const r=await forgot(address);return {email:address,challengeId:r.data.challengeId,code:phrase(messages.at(-1))};};
  try{await fn({store,messages,env,request,register,forgot,challenge});}finally{server.closeAllConnections();await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}
