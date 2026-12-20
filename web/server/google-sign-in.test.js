@@ -153,3 +153,82 @@ test('Google-only account can establish a local password through verified mailbo
   const returning=await finish(await complete());assert.equal(returning.status,200);
   assert.equal((await me((await returning.json()).token)).id,initial.id);
 },{ICARUS_RECOVERY_ORIGIN:origin,ICARUS_RECOVERY_FROM:'accounts@example.test',RESEND_API_KEY:'fixture-only'}));
+
+const androidClient='android-fixture.apps.googleusercontent.com';
+const androidEnv={ICARUS_GOOGLE_ANDROID_CLIENT_IDS:androidClient};
+const nativePost=(request,route,payload={},headers={})=>request('/api/auth/google/android/'+route,{
+  method:'POST',headers:{origin,'content-type':'application/json',...headers},body:JSON.stringify(payload)
+});
+const namedCookie=(response,name)=>response.headers.getSetCookie().find(c=>c.startsWith(name+'='))?.split(';')[0];
+async function nativeStart(request){
+  const res=await nativePost(request,'start');
+  assert.equal(res.status,200);
+  const {clientId:audience,nonce}=await res.json();
+  assert.equal(audience,clientId);assert.match(nonce,/^[A-Za-z0-9_-]{43}$/);
+  assert.match(res.headers.get('set-cookie'),/Secure; HttpOnly; SameSite=Lax/);
+  return {nonce,cookie:namedCookie(res,'__Host-icarus-google-android')};
+}
+function nativeJwt(nonce,claims={}){
+  const now=Math.floor(Date.now()/1000);
+  return jwt({iss:'https://accounts.google.com',aud:clientId,azp:androidClient,nonce,iat:now,exp:now+300,
+    sub:'google-user-123',email:'owner@gmail.com',email_verified:true,name:'Owner',...claims});
+}
+const nativeVerify=(request,flow,claims={},headers={})=>nativePost(request,'verify',{idToken:nativeJwt(flow.nonce,claims)},{cookie:flow.cookie,...headers});
+test('Android Google is independently gated and rejects noncanonical hosts and private mode',async()=>{
+  await withServer(async({request})=>{
+    assert.equal((await (await request('/api/auth/config')).json()).googleAndroidSignInEnabled,undefined);
+    assert.equal((await nativePost(request,'start')).status,404);
+  });
+  await withServer(async({request})=>{
+    assert.equal((await (await request('/api/auth/config')).json()).googleAndroidSignInEnabled,true);
+    assert.equal((await nativePost(request,'start',{}, {host:'other.test'})).status,404);
+    assert.equal((await nativePost(request,'start',{}, {origin:'https://evil.test'})).status,403);
+    assert.equal((await nativePost(request,'start',{}, {authorization:'Bearer existing'})).status,409);
+  },androidEnv);
+});
+test('Android token requires bound nonce, trusted audience, presenter, signature, verified email and one-use cookie',()=>withServer(async({request,store})=>{
+  const missing=await nativeStart(request);
+  assert.equal((await nativeVerify(request,missing,{}, {cookie:''})).status,401);
+  for(const claims of [{aud:'wrong'},{azp:'unrelated.apps.googleusercontent.com'},{nonce:'wrong'},{email_verified:false},{iss:'https://evil.test'},{exp:1}]){
+    const flow=await nativeStart(request);
+    assert.equal((await nativeVerify(request,flow,claims)).status,401);
+    assert.equal((await nativeVerify(request,flow)).status,401);
+  }
+  const bad=await nativeStart(request),token=nativeJwt(bad.nonce);
+  assert.equal((await nativePost(request,'verify',{idToken:token.slice(0,token.lastIndexOf('.')+1)+'AAAA'},{cookie:bad.cookie})).status,401);
+  const valid=await nativeStart(request);
+  assert.equal((await nativeVerify(request,valid,{}, {origin:'https://evil.test'})).status,403);
+  const proof=await nativeVerify(request,valid);
+  assert.equal(proof.status,200);assert.deepEqual(await proof.json(),{ok:true});
+  assert.ok(namedCookie(proof,'__Host-icarus-google-return'));
+  assert.equal((await nativeVerify(request,valid)).status,401);
+  assert.equal(store.data.users.length,0,'proof alone must not create an account');
+},androidEnv));
+test('Android Google links the original account only after password confirmation, retains memories and creator grants, and works on web afterward',()=>withServer(async({request,store,finish,me,complete})=>{
+  store.data.users.push({id:ownerId,email:'owner@gmail.com',name:'Existing',passwordHash:hashPassword('existing-password')});
+  store.data.memories.push({userId:ownerId,content:'Same memory'});
+  const proof=await nativeVerify(request,await nativeStart(request));
+  const receipt=namedCookie(proof,'__Host-icarus-google-return');
+  const link=await finish(receipt);
+  assert.equal(link.status,409);assert.equal((await link.json()).error,'google_link_required');
+  assert.equal((await finish(receipt,{password:'wrong-password'})).status,401);
+  const result=await finish(receipt,{password:'existing-password'});
+  assert.equal(result.status,200);
+  const {token}=await result.json(),user=await me(token);
+  assert.equal(user.id,ownerId);assert.equal(user.entitlement.premium,true);assert.equal(user.voiceDiagnostics,true);
+  const memoryResponse=await request('/api/memories',{headers:{authorization:'Bearer '+token}});
+  assert.equal(memoryResponse.status,200);assert.equal((await memoryResponse.json()).memories[0].content,'Same memory');
+  assert.equal((await finish(receipt)).status,401);
+  const returning=await finish(await complete());
+  assert.equal((await me((await returning.json()).token)).id,ownerId);
+  const next=await nativeVerify(request,await nativeStart(request));
+  assert.equal((await me((await (await finish(namedCookie(next,'__Host-icarus-google-return'))).json()).token)).id,ownerId);
+  assert.equal(store.data.users.length,1);
+},androidEnv));
+test('new Android Google account is ordinary and does not acquire owner grants',()=>withServer(async({request,finish,me})=>{
+  const proof=await nativeVerify(request,await nativeStart(request));
+  const result=await finish(namedCookie(proof,'__Host-icarus-google-return'));
+  assert.equal(result.status,200);
+  const user=await me((await result.json()).token);
+  assert.notEqual(user.id,ownerId);assert.equal(user.entitlement.premium,false);assert.equal(user.voiceDiagnostics,undefined);
+},androidEnv));

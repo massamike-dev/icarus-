@@ -6,7 +6,7 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-val webUrl = providers.gradleProperty("ICARUS_WEB_URL").orNull ?: ""
+val webUrl = providers.gradleProperty("ICARUS_WEB_URL").orNull ?: "https://icarusassistant.com"
 val testWebUrl = providers.gradleProperty("ICARUS_TEST_WEB_URL").orNull.orEmpty()
 fun javaString(value: String) = "\"" + value.replace("\\", "\\\\")
     .replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r") + "\""
@@ -33,7 +33,7 @@ android {
         manifestPlaceholders["icarus_link_scheme"] = "icarus"
         ndk { abiFilters += "arm64-v8a" }
         buildConfigField("String", "ICARUS_WEB_URL", javaString(webUrl))
-        buildConfigField("String", "ICARUS_UI_URL", javaString("https://icarusassistant.base44.app"))
+        buildConfigField("String", "ICARUS_UI_URL", javaString("https://icarusassistant.com"))
         buildConfigField("boolean", "PRIVATE_TEST", "false")
         buildConfigField("String", "ICARUS_LINK_SCHEME", javaString("icarus"))
         buildConfigField("String", "UPDATE_NOTES_URL", "\"https://raw.githubusercontent.com/massamike-dev/icarus-/main/public/android-update-v2.json\"")
@@ -166,6 +166,9 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.activity:activity-ktx:1.10.0")
     implementation("androidx.webkit:webkit:1.13.0")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("androidx.media3:media3-transformer:1.6.1")
     implementation("androidx.media3:media3-effect:1.6.1")
     implementation("com.google.android.play:app-update-ktx:2.1.0")

@@ -3,6 +3,8 @@ import {api, isLocalMode} from './local-core.js';
 import {IntelligenceMode} from './intelligence-mode.jsx';
 import {PresenceMark} from './icarus-presence.jsx';
 import {getNativeTransport} from './native-transport.js';
+import {readDeviceStatus} from './device-actions.js';
+import {nativeGoogleCredential} from './native-google.js';
 
 const tokenKey = 'icarus_token';
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
@@ -82,17 +84,66 @@ function SignIn({onIssued}) {
   const [ready, setReady] = useState(false);
   const [authConfig, setAuthConfig] = useState({registrationEnabled:false, privateTest:false});
   const submitting = useRef(false);
+  const [nativeGoogle,setNativeGoogle]=useState(false);
+  const [nativeLink,setNativeLink]=useState(false);
+  const nativePassword=useRef(null), nativeFlow=useRef(null);
+  useEffect(()=>()=>nativeFlow.current?.abort(),[]);
+  useEffect(()=>{if(nativeLink)nativePassword.current?.focus();},[nativeLink]);
   useEffect(() => {
     let active = true;
     api('/auth/config').then(config => {
       if (!active) return;
       setAuthConfig(config);
+      if(config.googleAndroidSignInEnabled===true&&!config.privateTest&&!isLocalMode()&&getNativeTransport()){
+        readDeviceStatus().then(status=>{if(active)setNativeGoogle(status?.googleCredentialSignIn===true);}).catch(()=>{});
+      }
       setRegister(config.registrationEnabled === true && location.pathname.replace(/\/$/, '') === '/register');
     }).catch(() => {
       if (active) setError('Account options could not be loaded. You can try signing in or reload this page.');
     }).finally(() => { if (active) setReady(true); });
     return () => { active = false; };
   }, []);
+
+  async function signInNative(event,link=false){
+    event.preventDefault();
+    if(!nativeGoogle||submitting.current||localStorage.getItem(tokenKey))return;
+    const controller=new AbortController();
+    nativeFlow.current=controller;submitting.current=true;setBusy(true);setError('');
+    const previous=localStorage.getItem(tokenKey);
+    const assertCurrent=()=>{
+      if(controller.signal.aborted||localStorage.getItem(tokenKey)!==previous)throw Error('google_cancelled');
+    };
+    const post=(path,value)=>api('/auth/google/'+path,{method:'POST',headers:{authorization:''},body:JSON.stringify(value),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(70000)])});
+    try{
+      if(!link){
+        const continuation=new URLSearchParams(location.search).get('continue');
+        const start=await post('android/start',{continue:continuation==='account-deletion'?'account-deletion':''});
+        assertCurrent();
+        if(typeof start?.clientId!=='string'||!/^[-A-Za-z0-9_]+\.apps\.googleusercontent\.com$/.test(start.clientId)||
+            typeof start.nonce!=='string'||!/^[-A-Za-z0-9_]{43}$/.test(start.nonce))throw Error('google_restart');
+        const idToken=await nativeGoogleCredential(start,{signal:controller.signal});
+        assertCurrent();
+        const proof=await post('android/verify',{idToken});
+        assertCurrent();
+        if(proof?.ok!==true)throw Error('google_restart');
+      }
+      const result=await post('finish',link?{password:nativePassword.current.value}:{});
+      assertCurrent();
+      if(!nonempty(result?.token))throw Error('google_restart');
+      localStorage.setItem(tokenKey,result.token);
+      onIssued(result.token);
+    }catch(failure){
+      if(controller.signal.aborted)return;
+      if(failure.message==='google_link_required')setNativeLink(true);
+      else {
+        if(failure.message==='google_restart')setNativeLink(false);
+        setError(googleErrors[failure.message]||'Could not complete Google sign-in. Try again or use your ICARUS password.');
+      }
+    }finally{
+      if(nativeFlow.current===controller)nativeFlow.current=null;
+      if(!controller.signal.aborted){submitting.current=false;setBusy(false);}
+    }
+  }
 
   async function submit(event) {
     event.preventDefault();
@@ -137,7 +188,7 @@ function SignIn({onIssued}) {
     <p><PresenceMark/>{authConfig.privateTest ? 'ICARUS TEST · PRIVATE ACCESS' : 'I.C.A.R.U.S. COMMAND SYSTEM'}</p>
     <h1>{register ? 'Create secure access' : authConfig.privateTest ? 'Sign in to ICARUS Test' : 'Welcome back'}</h1>
     {authConfig.privateTest && <p>Use your private test sign-in. Your regular ICARUS account and saved chats stay separate.</p>}
-    <form noValidate onSubmit={submit} aria-busy={busy}>
+    {!nativeLink&&<form noValidate onSubmit={submit} aria-busy={busy}>
       {register && <><label htmlFor="auth-name">Name</label><input id="auth-name" name="name" autoComplete="name" required disabled={busy}/></>}
       <label htmlFor="auth-email">Email</label>
       <input id="auth-email" name="email" type="email" autoComplete="email" autoCapitalize="none" maxLength={254} readOnly={Boolean(challenge)} required disabled={busy}/>
@@ -147,11 +198,20 @@ function SignIn({onIssued}) {
       {challenge&&<><p role="status">If registration is available for this address, a two-word verification code will be emailed. Check your inbox and spam folder. It expires in five minutes.</p><label htmlFor="auth-code">Email verification code</label><input ref={codeField} id="auth-code" name="code" autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} maxLength={64} required disabled={busy}/><small>Enter the two words separated by a space or hyphen.</small></>}
       <div role="alert" className="error">{error.replaceAll('_', ' ')}</div>
       <button className="primary" disabled={!ready || busy}>{busy ? 'Please wait…' : register ? (challenge?'Verify email and create account':'Create account') : 'Sign in'}<span aria-hidden="true">→</span></button>
-    </form>
-    <div role="status">{!ready ? 'Loading account options…' : busy ? (register ? 'Creating your account…' : 'Signing in…') : ''}</div>
-    {challenge&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setChallenge('');setPendingEmail('');setError('');}}>Start registration again</button>}
+    </form>}
+    {nativeLink&&<form onSubmit={event=>signInNative(event,true)} aria-busy={busy}>
+      <p>Your Google email matches an existing ICARUS account. Confirm its password once to keep your original memories and access.</p>
+      <label htmlFor="native-google-link-password">Current ICARUS password</label>
+      <input ref={nativePassword} id="native-google-link-password" type="password" autoComplete="current-password" required maxLength={1024} disabled={busy}/>
+      <div role="alert" className="error">{error}</div>
+      <button type="submit" className="primary" disabled={busy}>Link account and sign in</button>
+      <button type="button" className="text-button" disabled={busy} onClick={()=>{setNativeLink(false);setError('');}}>Cancel Google sign-in</button>
+    </form>}
+    <div role="status">{!ready ? 'Loading account options…' : busy ? (nativeFlow.current ? 'Signing in with Google…' : register ? 'Creating your account…' : 'Signing in…') : ''}</div>
+    {!nativeLink&&challenge&&<button type="button" className="text-button" disabled={busy} onClick={()=>{setChallenge('');setPendingEmail('');setError('');}}>Start registration again</button>}
     {authConfig.accountOrigin&&<a className="text-button" href={authConfig.accountOrigin}>Open official ICARUS for registration and password recovery</a>}
-    {authConfig.registrationEnabled === true && <button className="text-button" disabled={busy} onClick={() => {setRegister(!register); setChallenge(''); setPendingEmail(''); setError('');}}>{register ? 'I already have an account' : 'Create an account'}</button>}
+    {!nativeLink&&authConfig.registrationEnabled === true && <button className="text-button" disabled={busy} onClick={() => {setRegister(!register); setChallenge(''); setPendingEmail(''); setError('');}}>{register ? 'I already have an account' : 'Create an account'}</button>}
+    {nativeGoogle&&!nativeLink&&<button type="button" className="text-button" disabled={busy} onClick={event=>signInNative(event)}>Continue with Google</button>}
     {authConfig.googleSignInEnabled === true && !authConfig.privateTest && !isLocalMode() && !getNativeTransport() && <a className="text-button" href={'/api/auth/google/start'+(new URLSearchParams(location.search).get('continue')==='account-deletion'?'?continue=account-deletion':'')}>Continue with Google</a>}
     {authConfig.passwordRecoveryEnabled && !authConfig.privateTest && <a className="text-button" href="/forgot-password">Forgot password?</a>}
     <IntelligenceMode/>
@@ -160,7 +220,9 @@ function SignIn({onIssued}) {
 }
 
 const googleErrors={
-  google_restart:'Your Google sign-in expired. Start again.',
+  google_restart:'Your Google sign-in expired or could not be verified. Start again.',
+  google_cancelled:'Google sign-in was cancelled. You can try again.',
+  google_credential_unavailable:'Android could not open Google sign-in. Check Google Play services and your connection, or use your ICARUS password.',
   google_invalid_password:'That password did not match your ICARUS account. Try again.',
   google_account_conflict:'This email is linked to another Google account. Sign in with your ICARUS password.',
   google_registration_email:'New Google sign-ins require a verified Gmail or Google Workspace address. You can create an ICARUS account with email instead.',
