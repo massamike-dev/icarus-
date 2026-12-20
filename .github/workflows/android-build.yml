@@ -170,7 +170,7 @@ jobs:
           path: native/android/app/build/reports/tests/testReleaseUnitTest/**
           if-no-files-found: ignore
 
-      - name: Deliver signed APK to a private draft
+      - name: Deliver signed APK and AAB to a private draft
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -178,18 +178,24 @@ jobs:
           version="$(awk '$1 == "versionName" { gsub(/"/, "", $3); print $3; exit }' native/android/app/build.gradle.kts)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="private-v$version-${GITHUB_SHA:0:12}"
-          file="$RUNNER_TEMP/ICARUS-$version.apk"
-          cp native/android/app/build/outputs/apk/release/app-release.apk "$file"
-          digest="$(sha256sum "$file" | cut -d' ' -f1)"
+          apk="$RUNNER_TEMP/ICARUS-$version.apk"
+          aab="$RUNNER_TEMP/ICARUS-$version.aab"
+          cp native/android/app/build/outputs/apk/release/app-release.apk "$apk"
+          cp native/android/app/build/outputs/bundle/release/app-release.aab "$aab"
+          test -s "$apk"
+          test -s "$aab"
+          apk_digest="$(sha256sum "$apk" | cut -d' ' -f1)"
+          aab_digest="$(sha256sum "$aab" | cut -d' ' -f1)"
+          notes="$(printf 'Signed Android release files. Upload the AAB to Play Console. Keep the draft private.\n\nAPK SHA-256: %s\nAAB SHA-256: %s' "$apk_digest" "$aab_digest")"
           if gh release view "$tag" >/dev/null 2>&1; then
             test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
           else
             gh release create "$tag" --target "$GITHUB_SHA" --draft \
               --title "ICARUS $version · private Android build" \
-              --notes "Signed regular Android app. SHA-256: $digest"
+              --notes "$notes"
           fi
-          gh release upload "$tag" "$file" --clobber
-          gh release edit "$tag" --notes "Signed regular Android app. SHA-256: $digest"
+          gh release upload "$tag" "$apk" "$aab" --clobber
+          gh release edit "$tag" --notes "$notes"
           gh release view "$tag" --json isDraft,assets \
-            --jq '.isDraft and any(.assets[]; .name == "ICARUS-'"${version}"'.apk" and .size > 0)' | grep -qx true
+            --jq '.isDraft and any(.assets[]; .name == "ICARUS-'"${version}"'.apk" and .size > 0) and any(.assets[]; .name == "ICARUS-'"${version}"'.aab" and .size > 0)' | grep -qx true
           gh release view "$tag" --json url --jq .url >> "$GITHUB_STEP_SUMMARY"
