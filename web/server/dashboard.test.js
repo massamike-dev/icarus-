@@ -34,6 +34,46 @@ test('reference-led dashboard centers one functioning companion and retains ever
   assert.deepEqual(app.errors,[]);
  }finally{app.dom.window.close()}
 });
+
+test('page navigation moves focus to the destination heading without adding a tab stop',async()=>{
+ const app=await mount();try{
+  assert.equal(app.w.document.activeElement,app.w.document.body,'startup must not steal focus');
+  for(const label of ['Memory','Voice','Vehicle','Settings','Chat','Home']){
+   app.button(label).focus();await app.click(label);
+   await waitFor(()=>app.w.document.activeElement===app.w.document.querySelector('main h1'));
+   assert.equal(app.w.document.activeElement.tabIndex,-1);
+   assert.equal(app.w.document.title,`${label} | ICARUS`);
+  }
+  assert.deepEqual(app.errors,[]);
+ }finally{app.dom.window.close()}
+});
+
+test('same-page navigation preserves focus and a transferred draft is not sent',async()=>{
+ const app=await mount();try{
+  app.button('Home').focus();await app.click('Home');
+  assert.equal(app.w.document.activeElement,app.button('Home'));
+  app.button('Plan my day').focus();await app.click('Plan my day');
+  await waitFor(()=>app.w.document.activeElement===app.w.document.querySelector('main h1'));
+  assert.equal(app.w.document.querySelector('textarea').value,'Plan my day');
+  assert.equal(app.requests.filter(r=>r.url==='/api/chat').length,0);
+  assert.deepEqual(app.errors,[]);
+ }finally{app.dom.window.close()}
+});
+
+test('navigation preserves a newer focus choice and later page updates do not refocus',async()=>{
+ const app=await mount();try{
+  const profile=app.w.document.querySelector('.profile');
+  app.button('Memory').focus();app.button('Memory').click();profile.focus();
+  await waitFor(()=>app.w.document.querySelector('.memory-workspace'));
+  await pause();
+  assert.equal(app.w.document.activeElement,profile);
+  const field=app.w.document.querySelector('.memory-workspace form input');
+  assert.ok(field);field.focus();
+  await app.click('Refresh memories');await pause();
+  assert.equal(app.w.document.activeElement,field);
+  assert.deepEqual(app.errors,[]);
+ }finally{app.dom.window.close()}
+});
 test('suggestions transfer draft without sending and normal chat navigation clears consumed draft',async()=>{
  const app=await mount();try{
   await app.click('Plan my day');await waitFor(()=>app.w.document.querySelector('.composer textarea'));
