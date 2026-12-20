@@ -1,3 +1,4 @@
+import {seedAccount} from './fixtures/seed-account.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -27,7 +28,7 @@ async function fixture(fn){
     const r=await fetch(base+'/api'+path,{method,headers:{'content-type':'application/json',...(token?{authorization:`Bearer ${token}`}:{})},...(data?{body:JSON.stringify(data)}:{})});
     return {status:r.status,body:await r.json()};
   };
-  const register=async email=>(await request('/auth/register',{method:'POST',data:{email,password:'test-password-long'}})).body.token;
+  const register=async email=>(await seedAccount(store,{email,password:'test-password-long'})).token;
   try{await fn({store,calls,request,register,setFailure:value=>{fail=value}});}finally{await new Promise(r=>server.close(r));}
 }
 
