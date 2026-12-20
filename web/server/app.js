@@ -49,7 +49,8 @@ export function createHandler({ store, env=process.env, publicDir, fetchImpl=fet
       const url=new URL(req.url,'http://localhost'); const path=url.pathname;
       if(path==='/forgot-password'||path==='/reset-password'||path==='/google-sign-in'){res.setHeader('cache-control','no-store');res.setHeader('referrer-policy','no-referrer');res.setHeader('x-robots-tag','noindex, nofollow');}
       if (path==='/api/health') return json(res,200,{ok:true,service:'icarus-api',base44:false,...(privateTest?{privateTest:true,...(/^[a-f0-9]{40}$/.test(env.RENDER_GIT_COMMIT||'')?{commitSha:env.RENDER_GIT_COMMIT}:{})}:{})});
-      if (path==='/api/auth/config'&&req.method==='GET') return json(res,200,{privateTest:Boolean(privateTest),registrationEnabled:recovery.availableOn(req),passwordRecoveryEnabled:recovery.availableOn(req),passwordChangeEnabled:recovery.changeAvailableOn(req),...(recovery.origin&&!recovery.changeAvailableOn(req)&&!privateTest?{accountOrigin:recovery.origin}:{}),...(google.enabled(req)?{googleSignInEnabled:true}:{})});
+      if (path==='/api/auth/config'&&req.method==='GET') return json(res,200,{privateTest:Boolean(privateTest),registrationEnabled:recovery.availableOn(req),passwordRecoveryEnabled:recovery.availableOn(req),passwordChangeEnabled:recovery.changeAvailableOn(req),...(recovery.origin&&!recovery.changeAvailableOn(req)&&!privateTest?{accountOrigin:recovery.origin}:{}),...(google.enabled(req)?{googleSignInEnabled:true}:{}),...(google.androidEnabled(req)?{googleAndroidSignInEnabled:true}:{})});
+      if(path.startsWith('/api/auth/google/android/')&&req.method==='POST'&&loginLimited(req))return json(res,429,{error:'try_again_later'});
       if(await google.handle(req,res,path,url,{json,body})) return;
       if(await recovery.handle(req,res,path,{json,body})) return;
       if (path==='/api/auth/login' && req.method==='POST') {

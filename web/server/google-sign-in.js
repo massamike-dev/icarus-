@@ -2,6 +2,8 @@ import { createHash, createPublicKey, randomBytes, randomUUID, verify } from 'no
 import { issueToken, passwordAttempt } from './auth.js';
 
 const START='/api/auth/google/start', CALLBACK='/api/auth/google/callback', FINISH='/api/auth/google/finish';
+const NATIVE_START='/api/auth/google/android/start', NATIVE_VERIFY='/api/auth/google/android/verify';
+const NATIVE_COOKIE='__Host-icarus-google-android';
 const STATE_COOKIE='__Host-icarus-google-state', RETURN_COOKIE='__Host-icarus-google-return';
 const TTL=10*60*1000, MAX_PENDING=512;
 const random=()=>randomBytes(32).toString('base64url');
@@ -32,14 +34,14 @@ function getJwtParts(token) {
   return {header:JSON.parse(Buffer.from(header,'base64url')),claims:JSON.parse(Buffer.from(payload,'base64url')),signed:header+'.'+payload,signature:Buffer.from(signature,'base64url')};
 }
 function validClaimString(value,max){return typeof value==='string'&&value.length>0&&value.length<=max;}
-async function googleIdentity(token,{clientId,nonce,now,getKeys}){
+async function googleIdentity(token,{clientId,nonce,now,getKeys,presenters=[clientId]}){
   const {header,claims,signed,signature}=getJwtParts(token);
   if(header.alg!=='RS256'||!validClaimString(header.kid,200)||header.crit!==undefined)throw Error('invalid_token_header');
   const key=(await getKeys(header.kid)).find(k=>k.kid===header.kid&&k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
   if(!key||!verify('RSA-SHA256',Buffer.from(signed),createPublicKey({key,format:'jwk'}),signature))throw Error('invalid_token_signature');
   const seconds=Math.floor(now()/1000);
   if(!['accounts.google.com','https://accounts.google.com'].includes(claims.iss)||claims.aud!==clientId||
-    (claims.azp!==undefined&&claims.azp!==clientId)||claims.nonce!==nonce||
+    (claims.azp!==undefined&&!presenters.includes(claims.azp))||claims.nonce!==nonce||
     !Number.isFinite(claims.exp)||claims.exp<=seconds||!Number.isFinite(claims.iat)||claims.iat>seconds+60||claims.iat<seconds-600||
     !validClaimString(claims.sub,255)||claims.email_verified!==true||!validClaimString(claims.email,320)||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(claims.email))throw Error('invalid_token_claims');
   const email=claims.email.trim().toLowerCase();
@@ -47,23 +49,62 @@ async function googleIdentity(token,{clientId,nonce,now,getKeys}){
     authoritativeEmail:email.endsWith('@gmail.com')||email.endsWith('@googlemail.com')||validClaimString(claims.hd,253)};
 }
 export function googleSignIn({store,env,privateTest,secret,fetchImpl=fetch,now=Date.now}){
-  const config=googleSignInConfig(env,privateTest),starts=new Map(),returns=new Map();
-  let cachedKeys=[],keysUntil=0;
+  const config=googleSignInConfig(env,privateTest),starts=new Map(),returns=new Map(),nativeStarts=new Map();
+  const androidIds=String(env.ICARUS_GOOGLE_ANDROID_CLIENT_IDS||'').split(',').map(id=>id.trim()).filter(id=>/^[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(id));
+  let cachedKeys=[],keysUntil=0,keysRequest=null;
   const enabled=req=>Boolean(config&&req.headers.host===config.host);
+  const androidEnabled=req=>enabled(req)&&androidIds.length>0;
+  const validPost=req=>req.headers.origin===config.origin&&/^application\/json(?:;|$)/i.test(String(req.headers['content-type']||''));
+  const signedIn=req=>/^Bearer\s+\S/i.test(String(req.headers.authorization||''));
   function prune(map){for(const [key,item] of map)if(item.expires<=now())map.delete(key);}
   function reserve(map){prune(map);if(map.size>=MAX_PENDING)throw fail(429,'google_sign_in_busy');}
-  async function getKeys(kid){
-    if(now()<keysUntil&&cachedKeys.some(k=>k.kid===kid))return cachedKeys;
-    const response=await fetchImpl('https://www.googleapis.com/oauth2/v3/certs',{redirect:'error',signal:AbortSignal.timeout(10000)});
-    if(!response.ok)throw Error('google_keys_unavailable');
-    const data=await response.json();
-    if(!Array.isArray(data.keys)||data.keys.length>30)throw Error('google_keys_invalid');
-    cachedKeys=data.keys;keysUntil=now()+300000;return cachedKeys;
+  // Unknown attacker-supplied key IDs must not force outbound requests.
+  async function getKeys(){
+    if(now()<keysUntil)return cachedKeys;
+    if(!keysRequest)keysRequest=(async()=>{
+      const response=await fetchImpl('https://www.googleapis.com/oauth2/v3/certs',{redirect:'error',signal:AbortSignal.timeout(10000)});
+      if(!response.ok)throw Error('google_keys_unavailable');
+      const data=await response.json();
+      if(!Array.isArray(data.keys)||data.keys.length>30)throw Error('google_keys_invalid');
+      cachedKeys=data.keys;keysUntil=now()+60000;return cachedKeys;
+    })().finally(()=>{keysRequest=null;});
+    return keysRequest;
   }
   async function handle(req,res,path,url,{json,body}){
-    if(![START,CALLBACK,FINISH].includes(path))return false;
+    if(![START,CALLBACK,FINISH,NATIVE_START,NATIVE_VERIFY].includes(path))return false;
     res.setHeader('cache-control','no-store');res.setHeader('referrer-policy','no-referrer');
     if(!enabled(req)){json(res,404,{error:'google_sign_in_unavailable'});return true;}
+    // Android Credential Manager produces an ID token for the same web
+    // audience. The official origin owns a separate one-use nonce cookie.
+    // No Google password, provider access token or client secret crosses the bridge.
+    if(path===NATIVE_START||path===NATIVE_VERIFY){
+      if(!androidEnabled(req)){json(res,404,{error:'google_sign_in_unavailable'});return true;}
+      if(req.method!=='POST'){json(res,405,{error:'method_not_allowed'});return true;}
+      if(!validPost(req)){json(res,403,{error:'google_origin_required'});return true;}
+      if(signedIn(req)){json(res,409,{error:'google_sign_out_first'});return true;}
+      if(path===NATIVE_START){
+        const input=await body(req);
+        const previous=readCookie(req,NATIVE_COOKIE);if(previous)nativeStarts.delete(previous);
+        const previousReturn=readCookie(req,RETURN_COOKIE);if(previousReturn)returns.delete(previousReturn);
+        reserve(nativeStarts);const key=random(),nonce=random();
+        nativeStarts.set(key,{nonce,continuation:input?.continue==='account-deletion'?'account-deletion':'',expires:now()+TTL});
+        res.setHeader('set-cookie',[cookie(NATIVE_COOKIE,key,600),cookie(RETURN_COOKIE)]);
+        json(res,200,{clientId:config.clientId,nonce});return true;
+      }
+      const key=readCookie(req,NATIVE_COOKIE),item=nativeStarts.get(key);
+      // Consume before token parsing / network I/O. Every retry needs a new nonce.
+      nativeStarts.delete(key);res.setHeader('set-cookie',cookie(NATIVE_COOKIE));
+      if(!item||item.expires<=now()){json(res,401,{error:'google_restart'});return true;}
+      const input=await body(req);
+      try{
+        const identity=await googleIdentity(input?.idToken,{clientId:config.clientId,nonce:item.nonce,now,getKeys,presenters:[config.clientId,...androidIds]});
+        reserve(returns);const receipt=random();
+        returns.set(receipt,{identity,continuation:item.continuation,expires:now()+TTL,attempts:0,busy:false,native:true});
+        res.setHeader('set-cookie',[cookie(NATIVE_COOKIE),cookie(RETURN_COOKIE,receipt,600)]);
+        json(res,200,{ok:true});
+      }catch{json(res,401,{error:'google_restart'});}
+      return true;
+    }
     if(path===START&&req.method==='GET'){
       reserve(starts);const state=random(),nonce=random(),verifier=random();
       const continuation=url.searchParams.get('continue')==='account-deletion'?'account-deletion':'';
@@ -97,7 +138,7 @@ export function googleSignIn({store,env,privateTest,secret,fetchImpl=fetch,now=D
       if(req.headers.origin!==config.origin||!/^application\/json(?:;|$)/i.test(String(req.headers['content-type']||''))){json(res,403,{error:'google_origin_required'});return true;}
       if(/^Bearer\s+\S/i.test(String(req.headers.authorization||''))){json(res,409,{error:'google_sign_out_first'});return true;}
       const key=readCookie(req,RETURN_COOKIE),entry=returns.get(key);
-      if(!entry||entry.expires<=now()||entry.attempts>=5){returns.delete(key);res.setHeader('set-cookie',cookie(RETURN_COOKIE));json(res,401,{error:'google_restart'});return true;}
+      if(!entry||entry.expires<=now()||entry.attempts>=5||(entry.native&&!androidEnabled(req))){returns.delete(key);res.setHeader('set-cookie',cookie(RETURN_COOKIE));json(res,401,{error:'google_restart'});return true;}
       if(entry.busy){json(res,409,{error:'google_sign_in_busy'});return true;}
       entry.busy=true;
       try{
@@ -134,5 +175,5 @@ export function googleSignIn({store,env,privateTest,secret,fetchImpl=fetch,now=D
     }
     json(res,405,{error:'method_not_allowed'});return true;
   }
-  return {enabled,handle};
+  return {enabled,androidEnabled,handle};
 }

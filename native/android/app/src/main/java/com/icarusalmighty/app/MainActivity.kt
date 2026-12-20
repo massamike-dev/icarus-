@@ -37,6 +37,20 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.icarusalmighty.app.update.PlayUpdateManager
 import org.json.JSONObject
+import androidx.credentials.ClearCredentialStateRequest
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
@@ -50,6 +64,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nativeBridge: IcarusNativeBridge
     private var pendingWakePermissionRequestId: String? = null
     private var loadErrorShown = false
+    private val googleScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var googleJob: Job? = null
     private var pageGeneration = 0L
     private val requestPages = ConcurrentHashMap<String, Long>()
 
@@ -141,6 +157,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        googleScope.cancel()
         pageGeneration++
         requestPages.clear()
         mainHandler.removeCallbacksAndMessages(null)
@@ -316,12 +333,25 @@ class MainActivity : AppCompatActivity() {
         if (payload.optString("bridgeRequest") == "status") {
             val requestId = payload.optString("requestId").ifBlank { null }
             val status = JSONObject(nativeBridge.getStatus())
+                .put("googleCredentialSignIn", googleAvailable())
                 .put("requestId", requestId ?: JSONObject.NULL)
                 .toString()
             dispatchNativeStatus(status)
             return
         }
 
+        if (payload.optString("action") == "google_credential") {
+            if (actionRequestId != null) requestGoogleCredential(actionRequestId, payload.optJSONObject("arguments"))
+            return
+        }
+        if (payload.optString("action") == "session_logout" && googleAvailable()) {
+            googleJob?.cancel()
+            googleScope.launch {
+                try { CredentialManager.create(this@MainActivity).clearCredentialState(ClearCredentialStateRequest()) }
+                catch (error: CancellationException) { throw error }
+                catch (_: Exception) { /* Local ICARUS sign-out still completes. */ }
+            }
+        }
         if (payload.optString("action") == "set_runtime_mode") {
             val requestId = payload.optString("requestId").ifBlank { null }
             val response = runCatching {
@@ -333,11 +363,61 @@ class MainActivity : AppCompatActivity() {
             // The old origin is no longer privileged. Deliver this final mode acknowledgement only there.
             webView.evaluateJavascript("window.ICARUS_NATIVE_RESULT && window.ICARUS_NATIVE_RESULT(" + JSONObject.quote(response.toString()) + ");", null)
             actionRequestId?.let { requestPages.remove(it) }
-            if (response.optBoolean("ok")) mainHandler.postDelayed({ webView.clearHistory(); loadIcarus() }, 150)
+            if (response.optBoolean("ok")) {
+                googleJob?.cancel()
+                mainHandler.postDelayed({ webView.clearHistory(); loadIcarus() }, 150)
+            }
             return
         }
         val result = nativeBridge.executeAction(text)
         if (result.isNotBlank()) dispatchNativeResult(result)
+    }
+
+    private fun googleAvailable(): Boolean = GoogleCredentialPolicy.enabled(
+        BuildConfig.PRIVATE_TEST, RuntimeMode.current(this), RuntimeMode.cloudOrigin(), webView.url
+    )
+
+    private fun requestGoogleCredential(requestId: String, args: JSONObject?) {
+        fun failure(code: String) = JSONObject().put("requestId", requestId).put("ok", false).put("error", code)
+        val clientId = args?.optString("clientId").orEmpty()
+        val nonce = args?.optString("nonce").orEmpty()
+        if (!googleAvailable() || !GoogleCredentialPolicy.validRequest(clientId, nonce)) {
+            dispatchNativeResult(failure("google_sign_in_unavailable").toString())
+            return
+        }
+        if (googleJob?.isActive == true) {
+            dispatchNativeResult(failure("google_sign_in_busy").toString())
+            return
+        }
+        val generation = pageGeneration
+        val runtimeGeneration = RuntimeMode.generation()
+        googleJob = googleScope.launch {
+            val result = try {
+                val option = GetSignInWithGoogleOption.Builder(clientId).setNonce(nonce).build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                val credential = CredentialManager.create(this@MainActivity)
+                    .getCredential(context = this@MainActivity, request = request).credential
+                if (credential !is CustomCredential ||
+                    credential.type != GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    failure("google_invalid_credential")
+                } else {
+                    val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    if (idToken.isBlank() || idToken.length > 16000) failure("google_invalid_credential")
+                    else JSONObject().put("requestId", requestId).put("ok", true)
+                        .put("data", JSONObject().put("idToken", idToken))
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: GetCredentialCancellationException) {
+                failure("google_cancelled")
+            } catch (_: Exception) {
+                failure("google_credential_unavailable")
+            }
+            // Never deliver a token to a replacement page or after a mode switch.
+            if (generation == pageGeneration && RuntimeMode.isCurrent(runtimeGeneration) && googleAvailable()) {
+                dispatchNativeResult(result.toString())
+            }
+        }
     }
 
     private fun blockedResponse(code: Int, message: String) = WebResourceResponse(
@@ -346,6 +426,7 @@ class MainActivity : AppCompatActivity() {
     )
 
     private fun invalidatePage() {
+        googleJob?.cancel()
         pageGeneration++
         requestPages.clear()
         val previous = commandRecognizer

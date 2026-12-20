@@ -7,12 +7,19 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const bundle=await build({root,logLevel:'silent',define:{'process.env.NODE_ENV':JSON.stringify('production')},build:{write:false,minify:false,lib:{entry:root+'server/fixtures/auth-entry.jsx',formats:['iife'],name:'AuthTest'}}});
 const code=(Array.isArray(bundle)?bundle[0]:bundle).output.find(x=>x.type==='chunk'&&x.isEntry).code;
 async function wait(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,10))}assert.fail('UI did not settle')}
-async function mount({path='/register',privateTest=false,configFailure=false,authFailure=false,hold=false,verification=false}={}) {
+async function mount({path='/register',privateTest=false,configFailure=false,authFailure=false,hold=false,verification=false,nativeGoogle=false,googleCancel=false,googleLink=false}={}) {
  const dom=new JSDOM('<div id="root"></div>',{url:'https://icarus.test'+path,runScripts:'outside-only'}),w=dom.window,requests=[];
  let release;
+ if(nativeGoogle){w.ICARUS_NATIVE_CHANNEL={postMessage(raw){const request=JSON.parse(raw);queueMicrotask(()=>{
+  if(request.bridgeRequest==='status')w.ICARUS_NATIVE_STATUS?.(JSON.stringify({requestId:request.requestId,googleCredentialSignIn:true}));
+  if(request.action==='google_credential')w.ICARUS_NATIVE_RESULT?.(JSON.stringify({requestId:request.requestId,...(googleCancel?{ok:false,error:'google_cancelled'}:{ok:true,data:{idToken:'mock-id-token'}})}));
+ });}};}
  w.fetch=async(url,options={})=>{
   requests.push({url,options});
-  if(url==='/api/auth/config')return {ok:!configFailure,status:503,json:async()=>configFailure?{error:'unavailable'}:{registrationEnabled:!privateTest,privateTest,passwordRecoveryEnabled:true}};
+  if(url==='/api/auth/config')return {ok:!configFailure,status:503,json:async()=>configFailure?{error:'unavailable'}:{registrationEnabled:!privateTest,privateTest,passwordRecoveryEnabled:true,...(nativeGoogle?{googleSignInEnabled:true,googleAndroidSignInEnabled:true}:{})}};
+  if(url==='/api/auth/google/android/start')return {ok:true,json:async()=>({clientId:'test.apps.googleusercontent.com',nonce:'a'.repeat(43)})};
+  if(url==='/api/auth/google/android/verify')return {ok:true,json:async()=>({ok:true})};
+  if(googleLink&&url==='/api/auth/google/finish'&&!JSON.parse(options.body).password)return {ok:false,status:409,json:async()=>({error:'google_link_required'})};
   if(url==='/api/me')return {ok:true,json:async()=>({user:{id:'test-user'}})};
   if(hold)await new Promise(resolve=>{release=resolve});
   if(verification&&url==='/api/auth/register')return {ok:true,status:202,json:async()=>({ok:true,challengeId:'a'.repeat(32)})};
@@ -62,5 +69,37 @@ test('verified signup collects the mailbox code before issuing a session',async(
   await wait(()=>a.w.authenticatedUser);
   const proof=JSON.parse(a.requests.find(x=>x.url==='/api/auth/verify-registration').options.body);
   assert.equal(proof.challengeId,'a'.repeat(32));assert.equal(proof.code,'fos-anemos');assert.equal(proof.password,'test-password-123');
+ }finally{a.dom.window.close()}
+});
+
+const googleButton=w=>[...w.document.querySelectorAll('button')].find(b=>b.textContent==='Continue with Google');
+test('Android Google uses the system bridge and server proof before storing an ICARUS session',async()=>{
+ const a=await mount({path:'/',nativeGoogle:true});try{
+  await wait(()=>googleButton(a.w));googleButton(a.w).click();
+  await wait(()=>a.w.authenticatedUser);
+  assert.deepEqual(a.requests.filter(x=>x.options.method==='POST').map(x=>x.url),['/api/auth/google/android/start','/api/auth/google/android/verify','/api/auth/google/finish']);
+  assert.equal(JSON.parse(a.requests.find(x=>x.url.endsWith('/verify')).options.body).idToken,'mock-id-token');
+  assert.equal(a.w.localStorage.getItem('icarus_token'),'synthetic-token');
+ }finally{a.dom.window.close()}
+});
+test('Android cancelled account chooser leaves password sign-in available and no session',async()=>{
+ const a=await mount({path:'/',nativeGoogle:true,googleCancel:true});try{
+  await wait(()=>googleButton(a.w));googleButton(a.w).click();
+  await wait(()=>a.w.document.querySelector('[role=alert]').textContent.includes('cancelled'));
+  assert.equal(a.w.localStorage.getItem('icarus_token'),null);
+  assert.equal(a.requests.some(x=>x.url.endsWith('/verify')),false);
+  assert.equal(googleButton(a.w).disabled,false);
+ }finally{a.dom.window.close()}
+});
+test('Android existing account linking focuses the password and reuses proof without asking Google twice',async()=>{
+ const a=await mount({path:'/',nativeGoogle:true,googleLink:true});try{
+  await wait(()=>googleButton(a.w));googleButton(a.w).click();
+  await wait(()=>a.w.document.querySelector('#native-google-link-password'));
+  assert.equal(a.w.document.activeElement.id,'native-google-link-password');
+  assert.equal(a.w.localStorage.getItem('icarus_token'),null);
+  a.w.document.querySelector('#native-google-link-password').value='test-password-123';
+  a.submit();await wait(()=>a.w.authenticatedUser);
+  assert.equal(a.requests.filter(x=>x.url.endsWith('/android/start')).length,1);
+  assert.equal(a.requests.filter(x=>x.url.endsWith('/finish')).length,2);
  }finally{a.dom.window.close()}
 });
