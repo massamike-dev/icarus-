@@ -1,3 +1,4 @@
+import {seedAccount} from './fixtures/seed-account.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -69,7 +70,7 @@ test('Responses HTTP chat and voice retain saved context, proposals, retries, an
     return {status:response.status,body:await response.json()};
   };
   try{
-    token=(await post('/auth/register',{email:'responses@example.test',password:'long-test-password'})).body.token;
+    token=(await seedAccount(store,{email:'responses@example.test',password:'long-test-password'})).token;
     const chat=await post('/chat',{message:'PRIVATE_HISTORY garden project',clientTurnId:'chat-1'});
     assert.equal(chat.status,200);assert.ok(chat.body.conversationId);assert.match(chat.body.reply,/garden project/);
     const voice=await post('/commands/interpret',{command:'What were we discussing?',conversationId:chat.body.conversationId,clientTurnId:'voice-1'});
