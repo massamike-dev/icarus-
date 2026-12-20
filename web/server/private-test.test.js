@@ -1,3 +1,4 @@
+import {seedAccount} from './fixtures/seed-account.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -75,7 +76,7 @@ test('private health remains public, registration stays closed, and only provisi
   assert.ok(result.body.token);
   assert.equal(result.body.user.email, env.ICARUS_TEST_EMAIL);
   assert.equal(result.body.user.passwordHash, undefined);
-  assert.deepEqual(await store.read(), before);
+  const after=await store.read();delete after.loginFailureLimits;assert.deepEqual(after,before);
   assert.equal((await request('/me', { token: result.body.token })).status, 200);
   assert.equal((await request('/memories', { token: result.body.token, method: 'POST', data: { content: 'private test memory' } })).status, 201);
 }));
@@ -108,10 +109,10 @@ test('rotating private credentials revokes previous tokens while account deletio
   assert.deepEqual((await store.read()).users, []);
 });
 
-test('public mode retains account registration and login', () => fixture(async ({ request, store }) => {
-  assert.deepEqual(await request('/auth/config'), { status: 200, body: { privateTest: false, registrationEnabled: true, passwordRecoveryEnabled: false, passwordChangeEnabled: false } });
-  const account = await request('/auth/register', { method: 'POST', data: { email: 'public@example.test', password } });
-  assert.equal(account.status, 201);
+test('public mode allows existing account login but disables registration without mail configuration', () => fixture(async ({ request, store }) => {
+  assert.deepEqual(await request('/auth/config'), { status: 200, body: { privateTest: false, registrationEnabled: false, passwordRecoveryEnabled: false, passwordChangeEnabled: false } });
+  assert.equal((await request('/auth/register', { method: 'POST', data: { email: 'public@example.test', password } })).status,503);
+  await seedAccount(store,{email:'public@example.test',password});
   assert.equal((await request('/auth/login', { method: 'POST', data: { email: 'public@example.test', password } })).status, 200);
   assert.equal((await store.read()).privateTest, undefined);
 }, { NODE_ENV: 'test' }));
@@ -139,8 +140,8 @@ test('checklist is private, persists completion, reopens and is erased with acco
   assert.equal((await store.read()).testingChecklist.length,0);
 }));
 
-test('public accounts never receive checklist capability or API access',()=>fixture(async({request})=>{
-  const {body:{token}}=await request('/auth/register',{method:'POST',data:{email:'public@example.test',password}});
+test('public accounts never receive checklist capability or API access',()=>fixture(async({request,store})=>{
+  const {token}=await seedAccount(store,{email:'public@example.test',password});
   assert.equal((await request('/me',{token})).body.user.testingChecklist,undefined);
   for(const method of ['GET','POST','PATCH'])assert.equal((await request('/testing-checklist',{token,method,data:method==='GET'?undefined:{title:'Private',status:'done'}})).status,404);
 },{NODE_ENV:'test'}));
