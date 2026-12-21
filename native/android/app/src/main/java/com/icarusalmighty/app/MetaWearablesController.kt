@@ -119,7 +119,9 @@ class MetaWearablesController(
         }
         if (provider == "xreal" && !enabled) {
             (xrealController ?: XrealWearablesController(activity) { false }).closeHud()
-            activity.stopService(android.content.Intent(activity, com.icarusalmighty.app.spatial.SpatialTelemetryService::class.java))
+            if (BuildConfig.SPATIAL_TELEMETRY_ENABLED) {
+                activity.stopService(android.content.Intent(activity, com.icarusalmighty.app.spatial.SpatialTelemetryService::class.java))
+            }
             xrealController = null
         }
         return ok(requestId, JSONObject()

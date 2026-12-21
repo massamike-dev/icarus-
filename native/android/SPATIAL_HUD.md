@@ -53,6 +53,8 @@ The native host exposes `xreal_status`, `open_xreal_hud`, and `close_xreal_hud` 
 
 ### Explicit legacy Unity companion
 
+**Build 60 closed-testing hold:** the connected-device foreground-service permission is removed from the merged manifest, `SpatialTelemetryService` is not registered, and explicit companion status/open/close calls return `spatial_telemetry_unavailable`. The implementation is retained for future verified re-enablement; the following handoff describes the deferred feature, not a working capability in this candidate. Microphone foreground service, opt-in wake-word listening, maps and the bundled screen-fixed overlay are unchanged.
+
 Send `arguments.target: "companion"` to the same three actions. XREAL opt-in remains required.
 When that companion mode opens:
 

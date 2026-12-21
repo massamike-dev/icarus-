@@ -577,7 +577,11 @@ class IcarusNativeBridge(
     private fun xrealStatus(requestId: String?, args: JSONObject): String {
         when (SpatialHudTarget.parse(args.optString("target"))) {
             SpatialHudTarget.BUNDLED -> return metaWearables.execute("meta_xreal_status", requestId, args)
-            SpatialHudTarget.COMPANION -> Unit
+            SpatialHudTarget.COMPANION -> {
+                if (!SpatialHudTarget.COMPANION.isAvailable(BuildConfig.SPATIAL_TELEMETRY_ENABLED)) {
+                    return error(requestId, "spatial_telemetry_unavailable", "The separate Beam Pro/OBD telemetry integration is paused in this testing build.")
+                }
+            }
             null -> return error(requestId, "invalid_hud_target")
         }
         val launch = Intent(Intent.ACTION_VIEW, Uri.parse("icarus-spatial://launch"))
@@ -597,7 +601,11 @@ class IcarusNativeBridge(
     private fun openXrealHud(requestId: String?, args: JSONObject): String {
         when (SpatialHudTarget.parse(args.optString("target"))) {
             SpatialHudTarget.BUNDLED -> return metaWearables.execute("meta_xreal_launch", requestId, args)
-            SpatialHudTarget.COMPANION -> Unit
+            SpatialHudTarget.COMPANION -> {
+                if (!SpatialHudTarget.COMPANION.isAvailable(BuildConfig.SPATIAL_TELEMETRY_ENABLED)) {
+                    return error(requestId, "spatial_telemetry_unavailable", "The separate Beam Pro/OBD telemetry integration is paused in this testing build.")
+                }
+            }
             null -> return error(requestId, "invalid_hud_target")
         }
         if (!IntegrationPreferences(context).snapshot().xrealEnabled) {
@@ -651,7 +659,11 @@ class IcarusNativeBridge(
     private fun closeXrealHud(requestId: String?, args: JSONObject): String {
         when (SpatialHudTarget.parse(args.optString("target"))) {
             SpatialHudTarget.BUNDLED -> return metaWearables.execute("meta_xreal_close", requestId, args)
-            SpatialHudTarget.COMPANION -> Unit
+            SpatialHudTarget.COMPANION -> {
+                if (!SpatialHudTarget.COMPANION.isAvailable(BuildConfig.SPATIAL_TELEMETRY_ENABLED)) {
+                    return error(requestId, "spatial_telemetry_unavailable", "The separate Beam Pro/OBD telemetry integration is paused in this testing build.")
+                }
+            }
             null -> return error(requestId, "invalid_hud_target")
         }
         val wasRunning = context.stopService(Intent(context, SpatialTelemetryService::class.java))
