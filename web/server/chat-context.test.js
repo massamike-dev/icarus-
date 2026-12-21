@@ -32,7 +32,7 @@ async function mount({voice={conversationId:null,temporary:false},conversations=
     }
     if(p.bridgeRequest) {
       const snapshot={...voiceSession};
-      setTimeout(()=>w.ICARUS_NATIVE_STATUS?.({requestId:p.requestId,actionProtocolVersion:1,voiceSession:snapshot}),statusDelay);
+      setTimeout(()=>w.ICARUS_NATIVE_STATUS?.({requestId:p.requestId,connected:true,actionProtocolVersion:1,voiceSession:snapshot}),statusDelay);
     }
     if(p.action)setTimeout(()=>w.ICARUS_NATIVE_RESULT?.({ok:true,requestId:p.requestId,data:p.action==='get_battery'?{level:55,charging:false}:{}}),0);
   }};
