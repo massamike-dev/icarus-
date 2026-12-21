@@ -26,8 +26,8 @@ android {
         applicationId = "com.icarusalmighty.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 59
-        versionName = "1.6.28"
+        versionCode = 60
+        versionName = "1.6.29"
         manifestPlaceholders["mwdat_application_id"] = metaApplicationId
         manifestPlaceholders["mwdat_client_token"] = metaClientToken
         manifestPlaceholders["icarus_link_scheme"] = "icarus"
@@ -35,6 +35,8 @@ android {
         buildConfigField("String", "ICARUS_WEB_URL", javaString(webUrl))
         buildConfigField("String", "ICARUS_UI_URL", javaString("https://icarusassistant.com"))
         buildConfigField("boolean", "PRIVATE_TEST", "false")
+        // Re-enable only with a verified connected-device FGS and matching Play declaration.
+        buildConfigField("boolean", "SPATIAL_TELEMETRY_ENABLED", "false")
         buildConfigField("String", "ICARUS_LINK_SCHEME", javaString("icarus"))
         buildConfigField("String", "UPDATE_NOTES_URL", "\"https://raw.githubusercontent.com/massamike-dev/icarus-/main/public/android-update-v2.json\"")
     }
