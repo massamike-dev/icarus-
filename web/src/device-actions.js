@@ -5,7 +5,7 @@ const subscriptions=new WeakMap(),statusChecks=new WeakMap();
 const channels={status:'ICARUS_NATIVE_STATUS',result:'ICARUS_NATIVE_RESULT'};
 const object=value=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value);
 function payload(raw) {try {const value=typeof raw==='string'?JSON.parse(raw):raw;return object(value)?value:null;}catch{return null;}}
-const supported=status=>status?.actionProtocolVersion===1;
+const supported=status=>status?.connected===true&&status.actionProtocolVersion===1;
 
 // Each native callback has one dispatcher. Subscribers can leave in any order;
 // removing one never restores another component's already-unmounted callback.
@@ -110,7 +110,7 @@ export async function executeProposal(proposal,host=window,timeoutMs=10000,{sign
   if(!bridge)return 'Open the installed Android app to perform phone actions. Nothing was sent.';
   const ready=await checkDevice(host);
   if(signal?.aborted)return cancelled;
-  if(!ready||getNativeTransport(host)!==bridge)return 'This Android version has not confirmed support for reviewed Chat actions. Update ICARUS before trying again. Nothing was sent.';
+  if(!ready||getNativeTransport(host)!==bridge)return 'Android has not confirmed a connected, compatible session for reviewed Chat actions. Reconnect or update ICARUS before trying again. Nothing was sent.';
   return new Promise(resolve=>{
     const requestId=crypto.randomUUID();let settled=false,unsubscribe=()=>{};
     const finish=message=>{if(settled)return;settled=true;clearTimeout(timer);unsubscribe();resolve(message);};

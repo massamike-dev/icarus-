@@ -4,11 +4,41 @@ import {actionRequest,checkDevice,executeProposal,readDeviceStatus,readVoiceSess
 import {getNativeTransport} from '../src/native-transport.js';
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
+
+test('reviewed actions and voice context require an explicitly connected Android status',async()=>{
+  for(const connected of [false,undefined,null,0,1,'true',{},[]]){
+    const requests=[],host={ICARUS_NATIVE_CHANNEL:{postMessage(raw){
+      const request=JSON.parse(raw);requests.push(request);
+      if(request.bridgeRequest)host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,actionProtocolVersion:1,connected,voiceSession:{conversationId:'saved-context',temporary:false}});
+    }}};
+    assert.equal(await checkDevice(host),false,`connected=${JSON.stringify(connected)}`);
+    assert.equal(await readVoiceSession(host),null);
+    const result=await executeProposal({action:'open_app',value:'Maps'},host,5);
+    assert.match(result,/Nothing was sent/);
+    assert.equal(requests.filter(request=>request.action).length,0);
+    assert.equal(host.ICARUS_NATIVE_STATUS,undefined);
+    assert.equal(host.ICARUS_NATIVE_RESULT,undefined);
+  }
+});
+
+test('a later connected status permits a newly reviewed action without automatic retry',async()=>{
+  let connected=false;
+  const requests=[],host={ICARUS_NATIVE_CHANNEL:{postMessage(raw){
+    const request=JSON.parse(raw);requests.push(request);
+    if(request.bridgeRequest)host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,actionProtocolVersion:1,connected});
+    else host.ICARUS_NATIVE_RESULT?.({requestId:request.requestId,ok:true,data:{level:60,charging:false}});
+  }}};
+  assert.match(await executeProposal({action:'get_battery'},host,5),/Nothing was sent/);
+  connected=true;await tick();
+  assert.equal(requests.filter(request=>request.action).length,0);
+  assert.match(await executeProposal({action:'get_battery'},host,5),/Battery: 60%/);
+  assert.equal(requests.filter(request=>request.action).length,1);
+});
 function device({automaticStatus=true,version=1}={}) {
   const requests=[];
   const host={ICARUS_NATIVE_CHANNEL:{postMessage(raw){
     const request=JSON.parse(raw);requests.push(request);
-    if(automaticStatus&&request.bridgeRequest)host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,actionProtocolVersion:version});
+    if(automaticStatus&&request.bridgeRequest)host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,connected:true,actionProtocolVersion:version});
   }}};
   const reply=(request,data,extra={})=>host.ICARUS_NATIVE_RESULT?.({requestId:request.requestId,ok:true,data,...extra});
   return {host,requests,reply};
@@ -54,8 +84,8 @@ test('overlapping status checks share one request and only accept its correlated
   assert.equal(requests.length,1);
   host.ICARUS_NATIVE_STATUS('{invalid');
   host.ICARUS_NATIVE_STATUS([]);
-  host.ICARUS_NATIVE_STATUS({requestId:'unrelated',actionProtocolVersion:1});
-  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,actionProtocolVersion:1});
+  host.ICARUS_NATIVE_STATUS({requestId:'unrelated',connected:true,actionProtocolVersion:1});
+  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,connected:true,actionProtocolVersion:1});
   assert.equal((await first).requestId,requests[0].requestId);assert.equal(await second,true);
   assert.equal(host.ICARUS_NATIVE_STATUS,undefined);
 });
@@ -75,8 +105,8 @@ test('status timeout releases its callback and a late response cannot satisfy th
   assert.equal(await readDeviceStatus(host,5),null);
   assert.equal(host.ICARUS_NATIVE_STATUS,undefined);
   const next=readDeviceStatus(host,100);
-  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,actionProtocolVersion:1});
-  host.ICARUS_NATIVE_STATUS({requestId:requests[1].requestId,actionProtocolVersion:0});
+  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,connected:true,actionProtocolVersion:1});
+  host.ICARUS_NATIVE_STATUS({requestId:requests[1].requestId,connected:true,actionProtocolVersion:0});
   assert.equal((await next).actionProtocolVersion,0);
 });
 
@@ -90,7 +120,7 @@ test('voice session requires valid privacy state and a supported correlated stat
     [{temporary:false},null]
   ]){
     const {host}=device({automaticStatus:false});
-    host.ICARUS_NATIVE_CHANNEL.postMessage=raw=>{const p=JSON.parse(raw);host.ICARUS_NATIVE_STATUS({requestId:p.requestId,actionProtocolVersion:1,voiceSession});};
+    host.ICARUS_NATIVE_CHANNEL.postMessage=raw=>{const p=JSON.parse(raw);host.ICARUS_NATIVE_STATUS({requestId:p.requestId,connected:true,actionProtocolVersion:1,voiceSession});};
     assert.deepEqual(await readVoiceSession(host),expected);
   }
 });
@@ -152,7 +182,7 @@ test('native errors override successful-looking data and accepted external actio
 test('aborting while support is pending prevents action dispatch; abort after dispatch preserves actual result',async()=>{
   const first=device({automaticStatus:false}),controller=new AbortController();
   const pending=executeProposal({action:'get_battery'},first.host,100,{signal:controller.signal});
-  controller.abort();first.host.ICARUS_NATIVE_STATUS({requestId:first.requests[0].requestId,actionProtocolVersion:1});
+  controller.abort();first.host.ICARUS_NATIVE_STATUS({requestId:first.requests[0].requestId,connected:true,actionProtocolVersion:1});
   assert.match(await pending,/Cancelled before/);assert.equal(first.requests.filter(p=>p.action).length,0);
   const second=device(),controller2=new AbortController();
   const dispatched=executeProposal({action:'get_battery'},second.host,100,{signal:controller2.signal});await tick();controller2.abort();
@@ -163,7 +193,7 @@ test('aborting while support is pending prevents action dispatch; abort after di
 test('a replaced bridge cannot inherit an in-flight support check',async()=>{
   const {host,requests}=device({automaticStatus:false});const pending=executeProposal({action:'get_battery'},host);
   let dispatched=false;host.ICARUS_NATIVE_CHANNEL={postMessage(){dispatched=true;}};
-  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,actionProtocolVersion:1});
+  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,connected:true,actionProtocolVersion:1});
   assert.match(await pending,/Nothing was sent/);assert.equal(dispatched,false);
 });
 
@@ -176,11 +206,11 @@ test('a newly injected canonical bridge gets its own status check and supersedes
   const canonicalStatus=readDeviceStatus(host,100);
   assert.equal(canonicalRequests.length,1);
   assert.notEqual(canonicalRequests[0].requestId,requests[0].requestId);
-  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,actionProtocolVersion:1});
+  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,connected:true,actionProtocolVersion:1});
   assert.match(await legacyAction,/Nothing was sent/);
   const sharedCanonicalStatus=readDeviceStatus(host,100);
   assert.equal(canonicalRequests.length,1);
-  host.ICARUS_NATIVE_STATUS({requestId:canonicalRequests[0].requestId,actionProtocolVersion:1,connected:true});
+  host.ICARUS_NATIVE_STATUS({requestId:canonicalRequests[0].requestId,connected:true,actionProtocolVersion:1});
   assert.equal((await canonicalStatus).connected,true);
   assert.deepEqual(await sharedCanonicalStatus,await canonicalStatus);
   assert.equal([...requests,...canonicalRequests].filter(p=>p.action).length,0);
@@ -191,7 +221,7 @@ test('invalid proposals fail before bridge access and caller mutation cannot alt
   for(const proposal of [null,[],{action:'open_app',value:{}},{action:'set_volume',value:50},{action:'get_battery',value:'extra'},{action:'navigate_to',value:'x'.repeat(251)},{action:'make_call',value:'Mike\nAlso call Jane'}])assert.throws(()=>actionRequest(proposal));
   const {host,requests,reply}=device({automaticStatus:false});const proposal={action:'navigate_to',value:'Arlington'};
   const pending=executeProposal(proposal,host);proposal.value='Seattle';proposal.action='make_call';
-  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,actionProtocolVersion:1});await tick();
+  host.ICARUS_NATIVE_STATUS({requestId:requests[0].requestId,connected:true,actionProtocolVersion:1});await tick();
   const sent=requests.find(p=>p.action);assert.equal(sent.arguments.destination,'Arlington');
   reply(sent,{destination:'Arlington',executionStatus:'request_accepted'});assert.match(await pending,/accepted/);
 });
@@ -252,7 +282,7 @@ test('a fresh action can verify a replacement bridge after an uncertain result',
   await tick();const oldRequest=first.requests.find(p=>p.action);
   first.host.ICARUS_NATIVE_CHANNEL={postMessage(raw){
     const request=JSON.parse(raw);second.requests.push(request);
-    if(request.bridgeRequest)first.host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,actionProtocolVersion:1});
+    if(request.bridgeRequest)first.host.ICARUS_NATIVE_STATUS?.({requestId:request.requestId,connected:true,actionProtocolVersion:1});
   }};
   first.reply(oldRequest,{level:90,charging:true});
   assert.match(await pending,/unknown/);

@@ -7,7 +7,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const bundle=await build({root,logLevel:'silent',define:{'process.env.NODE_ENV':JSON.stringify('production')},build:{write:false,minify:false,lib:{entry:root+'server/fixtures/auth-entry.jsx',formats:['iife'],name:'AuthTest'}}});
 const code=(Array.isArray(bundle)?bundle[0]:bundle).output.find(x=>x.type==='chunk'&&x.isEntry).code;
 async function wait(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,10))}assert.fail('UI did not settle')}
-async function mount({path='/register',privateTest=false,configFailure=false,authFailure=false,hold=false,verification=false,nativeGoogle=false,googleCancel=false,googleLink=false}={}) {
+async function mount({path='/register',privateTest=false,configFailure=false,authFailure=false,hold=false,verification=false,nativeGoogle=false,googleCancel=false,googleLink=false,responseDelayMs=0}={}) {
  const dom=new JSDOM('<div id="root"></div>',{url:'https://icarus.test'+path,runScripts:'outside-only'}),w=dom.window,requests=[];
  let release;
  if(nativeGoogle){w.ICARUS_NATIVE_CHANNEL={postMessage(raw){const request=JSON.parse(raw);queueMicrotask(()=>{
@@ -16,6 +16,7 @@ async function mount({path='/register',privateTest=false,configFailure=false,aut
  });}};}
  w.fetch=async(url,options={})=>{
   requests.push({url,options});
+  if(responseDelayMs)await new Promise(resolve=>setTimeout(resolve,responseDelayMs));
   if(url==='/api/auth/config')return {ok:!configFailure,status:503,json:async()=>configFailure?{error:'unavailable'}:{registrationEnabled:!privateTest,privateTest,passwordRecoveryEnabled:true,...(nativeGoogle?{googleSignInEnabled:true,googleAndroidSignInEnabled:true}:{})}};
   if(url==='/api/auth/google/android/start')return {ok:true,json:async()=>({clientId:'test.apps.googleusercontent.com',nonce:'a'.repeat(43)})};
   if(url==='/api/auth/google/android/verify')return {ok:true,json:async()=>({ok:true})};
@@ -58,9 +59,9 @@ test('config failure explains recovery without enabling registration',async()=>{
  const a=await mount({configFailure:true});try{assert.match(a.w.document.querySelector('[role=alert]').textContent,/could not be loaded/);assert.equal(a.w.document.querySelector('[name=name]'),null);assert.equal([...a.w.document.querySelectorAll('button')].some(b=>b.textContent==='Create an account'),false);}finally{a.dom.window.close()}
 });
 
-test('verified signup collects the mailbox code before issuing a session',async()=>{
- const a=await mount({verification:true});try{
-  a.fill();a.submit();await wait(()=>a.w.document.querySelector('#auth-code'));
+for(const responseDelayMs of [0,100,200])test(`verified signup focuses the mailbox code before issuing a session (${responseDelayMs}ms response delay)`,async()=>{
+ const a=await mount({verification:true,responseDelayMs});try{
+  a.fill();a.submit();await wait(()=>a.w.document.activeElement.id==='auth-code');
   assert.equal(a.w.localStorage.getItem('icarus_token'),null);
   assert.equal(a.w.document.querySelector('#auth-code').autocomplete,'one-time-code');
   assert.equal(a.w.document.activeElement.id,'auth-code');
@@ -91,10 +92,10 @@ test('Android cancelled account chooser leaves password sign-in available and no
   assert.equal(googleButton(a.w).disabled,false);
  }finally{a.dom.window.close()}
 });
-test('Android existing account linking focuses the password and reuses proof without asking Google twice',async()=>{
- const a=await mount({path:'/',nativeGoogle:true,googleLink:true});try{
+for(const responseDelayMs of [0,100,200])test(`Android existing account linking focuses the password and reuses proof (${responseDelayMs}ms response delay)`,async()=>{
+ const a=await mount({path:'/',nativeGoogle:true,googleLink:true,responseDelayMs});try{
   await wait(()=>googleButton(a.w));googleButton(a.w).click();
-  await wait(()=>a.w.document.querySelector('#native-google-link-password'));
+  await wait(()=>a.w.document.activeElement.id==='native-google-link-password');
   assert.equal(a.w.document.activeElement.id,'native-google-link-password');
   assert.equal(a.w.localStorage.getItem('icarus_token'),null);
   a.w.document.querySelector('#native-google-link-password').value='test-password-123';

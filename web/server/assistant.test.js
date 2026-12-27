@@ -25,7 +25,7 @@ test('web search uses read-only tools and returns only safe citation URLs',async
 test('failed search is never represented as current information',async()=>{
   const r=await assistantTurn(history,[],env,response({output:[]}),{search:true});assert.match(r.reply,/did not complete/);assert.equal(r.searched,undefined);
 });
-function hostFor(result,{supported=true}={}){const sent=[];const host={IcarusNative:{postMessage:raw=>{const p=JSON.parse(raw);sent.push(p);queueMicrotask(()=>{if(p.bridgeRequest)host.ICARUS_NATIVE_STATUS?.({requestId:p.requestId,actionProtocolVersion:supported?1:0});else if(result)host.ICARUS_NATIVE_RESULT?.({...result,requestId:p.requestId})});}}};return {host,sent};}
+function hostFor(result,{supported=true}={}){const sent=[];const host={IcarusNative:{postMessage:raw=>{const p=JSON.parse(raw);sent.push(p);queueMicrotask(()=>{if(p.bridgeRequest)host.ICARUS_NATIVE_STATUS?.({requestId:p.requestId,connected:true,actionProtocolVersion:supported?1:0});else if(result)host.ICARUS_NATIVE_RESULT?.({...result,requestId:p.requestId})});}}};return {host,sent};}
 test('device validates mapping and confirms results only from matching request',async()=>{
   assert.deepEqual(actionRequest({action:'make_call',value:'Trisha'}).arguments,{contact:'Trisha'});
   assert.throws(()=>actionRequest({action:'set_timer',value:'0'}));
@@ -33,7 +33,7 @@ test('device validates mapping and confirms results only from matching request',
   const reply=await executeProposal({action:'get_battery'},host);assert.match(reply,/70%/);assert.equal(sent.filter(x=>x.action).length,1);
 });
 test('old hosts cannot execute and Android errors do not become success',async()=>{
-  const old=hostFor(null,{supported:false});assert.match(await executeProposal({action:'get_battery'},old.host),/Update ICARUS/);assert.equal(old.sent.filter(x=>x.action).length,0);
+  const old=hostFor(null,{supported:false});assert.match(await executeProposal({action:'get_battery'},old.host),/update ICARUS/);assert.equal(old.sent.filter(x=>x.action).length,0);
   const denied=hostFor({ok:false,error:'permission_required'});assert.match(await executeProposal({action:'make_call',value:'Trisha'},denied.host),/permission required/);
   const timeout=hostFor(null);assert.match(await executeProposal({action:'get_battery'},timeout.host,5),/may have started/);
 });
