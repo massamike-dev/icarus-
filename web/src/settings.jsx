@@ -8,5 +8,5 @@ import {isLocalMode} from './local-core.js';
 export {VoiceControls,ScreenBoundary} from './settings-core.jsx';
 
 export function Settings(props) {
-  return <><GeneralSettings {...props}/><section className="workspace settings-workspace"><IntelligenceMode/></section>{!isLocalMode()&&<><ChangePassword onSignOut={props.onSignOut}/><Integrations key={props.user.id} user={props.user} callback={props.integrationCallback}/><PremiumMembership key={props.user.id} user={props.user}/></>}</>;
+  return <><GeneralSettings {...props}/><section className="workspace settings-workspace"><IntelligenceMode/></section>{!isLocalMode()&&<><ChangePassword onSignOut={props.onSignOut} user={props.user}/><Integrations key={props.user.id} user={props.user} callback={props.integrationCallback}/><PremiumMembership key={props.user.id} user={props.user}/></>}</>;
 }

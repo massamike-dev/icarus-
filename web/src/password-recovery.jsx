@@ -67,7 +67,7 @@ export function PasswordRecovery({reset=false}){
     catch(err){if(current())setError(errorText(err.message))}finally{if(current()){guard.inFlight.current=false;setBusy(false)}}
   };
   return <main className="auth recovery"><img src="/brand/icarus-crest.svg" alt="ICARUS"/><h1>{step==='password'?'Choose a new password':step==='code'?'Enter your recovery code':reset?'Reset password':'Forgot password?'}</h1>
-    {!config?<p role="status">Checking recovery availability…</p>:config.privateTest||config.passwordRecoveryEnabled!==true?<p role="status">Password recovery is not available here yet. Your account has not been changed.</p>:step==='done'?<p role="status">Your password has been changed. Sign in with your new password.</p>:<>
+    {!config?<p role="status">Checking recovery availability…</p>:config.privateTest||config.passwordRecoveryEnabled!==true?<p role="status">Password recovery is not available here yet. Your account has not been changed.{config.accountOrigin&&<> <a href={config.accountOrigin+'/forgot-password'}>Open recovery on the official ICARUS site.</a></>}</p>:step==='done'?<p role="status">Your password has been changed. Sign in with your new password.</p>:<>
       {step==='email'&&<p>Request a code using the email registered and verified for recovery. Phone and other recovery methods are not available here yet.</p>}
       {step==='code'&&<p role="status">If an eligible account matches that email, a two-word code will be sent. Check your inbox and spam folder. Only the newest code works.</p>}
       <form key={`${step}:${challenge}`} onSubmit={submit}>{step==='email'?<label>Account email<input name="email" type="email" autoComplete="email" maxLength={254} required/></label>:step==='code'?<CodeField/>:<PasswordFields/>}
@@ -107,7 +107,7 @@ function RecoveryEmailEnrollment(){
     </form>{step==='code'&&<button type="button" className="text-button" onClick={cancel}>Cancel email verification</button>}
   </>}</section>;
 }
-export function ChangePassword({onSignOut}){
+export function ChangePassword({onSignOut,user}){
   const config=useConfig(),[busy,setBusy]=useState(false),[error,setError]=useState(''),guard=useRequestGuard();
   if(!config||config.privateTest||config.passwordChangeEnabled!==true)return null;
   const submit=async event=>{
@@ -117,5 +117,6 @@ export function ChangePassword({onSignOut}){
     try{const value=await request('change-password',{currentPassword:input.currentPassword,password:input.password},true);if(!current())return;if(value?.ok!==true)throw new Error('request_failed');form.reset();localStorage.removeItem('icarus_token');onSignOut();}
     catch(err){if(current())setError(errorText(err.message))}finally{if(current()){guard.inFlight.current=false;setBusy(false)}}
   };
+  if(user?.passwordManagedByGoogle)return <section className="workspace recovery"><h2>Account password</h2><p>You sign in with Google, so you do not have an ICARUS password yet. You can keep using Google to sign in.</p>{config.passwordRecoveryEnabled===true&&<a className="text-button" href="/forgot-password">Set an ICARUS password using your verified email</a>}</section>;
   return <section className="workspace recovery"><h2>Change password</h2><p>Your saved chats and memories stay intact. Changing your password signs out all sessions, including this one.</p><form aria-label="Change password" onSubmit={submit}><label>Current password<input name="currentPassword" type="password" autoComplete="current-password" maxLength={1024} required/></label><PasswordFields/>{error&&<div role="alert" className="error">{error}</div>}<button className="primary" disabled={busy}>{busy?'Changing…':'Change password and sign out'}</button></form>{config.passwordRecoveryEnabled===true&&<RecoveryEmailEnrollment/>}</section>;
 }

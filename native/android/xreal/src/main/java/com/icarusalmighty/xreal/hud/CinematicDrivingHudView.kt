@@ -135,6 +135,16 @@ open class CinematicDrivingHudView(
     }
 
     private fun drawBrand(canvas: Canvas) {
+        // Compact, static presence mark. Keep it peripheral and avoid animated
+        // light or an avatar in the driving sightline.
+        path.reset()
+        path.moveTo(52f, 51f)
+        path.lineTo(69f, 68f)
+        path.lineTo(52f, 85f)
+        path.lineTo(35f, 68f)
+        path.close()
+        stroke(if (state.listening) cyan else blue, 2f, 210)
+        canvas.drawPath(path, paint)
         text(canvas, "I C A R U S", 78f, 82f, 37f, gold, face = light)
         text(canvas, "Spatial HUD", 80f, 118f, 27f, blue, face = light)
         fitted(canvas, state.sourceLabel.uppercase(Locale.US), 82f, 151f, 430f, 14f,

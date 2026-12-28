@@ -2,8 +2,8 @@ import React, {useSyncExternalStore} from 'react';
 
 const key = 'icarus_companion_character';
 function read() {
-  try { return localStorage.getItem(key) === 'lil' ? 'lil' : 'light'; }
-  catch { return 'light'; }
+  try { return localStorage.getItem(key) === 'light' ? 'light' : 'lil'; }
+  catch { return 'lil'; }
 }
 function subscribe(refresh) {
   window.addEventListener('storage', refresh);
@@ -14,7 +14,7 @@ function subscribe(refresh) {
   };
 }
 export function useCharacter() {
-  return useSyncExternalStore(subscribe, read, () => 'light');
+  return useSyncExternalStore(subscribe, read, () => 'lil');
 }
 export function CompanionAppearance() {
   const current = useCharacter();
@@ -22,6 +22,6 @@ export function CompanionAppearance() {
     <label>Character <select value={current} onChange={event=>{
       localStorage.setItem(key,event.target.value);
       window.dispatchEvent(new Event(key));
-    }}><option value="light">Little Light · Floating head</option><option value="lil">Lil Icarus</option></select></label>
+    }}><option value="lil">Lil Icarus · ICARUS Core</option><option value="light">Little Light · Floating head</option></select></label>
   </section>;
 }

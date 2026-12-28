@@ -1,0 +1,77 @@
+/* ICARUS Core: the gold companion and blue diamond share a centered axis.
+   Compact versions preserve the same silhouette without a second avatar. */
+.presence-mark {
+  display: inline-block; box-sizing: border-box; width: .68em; height: .68em;
+  margin-inline: .14em .45em; vertical-align: .08em;
+  transform: rotate(45deg); border: 1.5px solid #78ddff;
+  background: linear-gradient(135deg, #17467a, #299bff);
+  box-shadow: 0 0 5px #32aaff88; pointer-events: none; flex-shrink: 0;
+}
+.presence-diamond {
+  --presence-color: #67d9ff;
+  --presence-glow: #258dff;
+  --presence-size: 57px;
+  position: absolute; z-index: 0; top: 50%; left: 50%;
+  width: var(--presence-size); aspect-ratio: 1; box-sizing: border-box;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border: 2px solid var(--presence-color);
+  box-shadow: 0 0 10px var(--presence-glow), inset 0 0 13px #159dff55;
+  background: linear-gradient(135deg, #0787e618, #03254806 50%, #159dff26);
+  pointer-events: none;
+}
+.presence-diamond-inner {
+  position: absolute; inset: 6%; border: 1px solid var(--presence-color);
+  opacity: .6; box-shadow: inset 0 0 5px var(--presence-glow);
+}
+.icarus-companion .companion-model,
+.icarus-companion .companion-poster,
+.icarus-companion .companion-fallback-crest { z-index: 1; }
+.icarus-companion .companion-dock-label { position: relative; z-index: 1; }
+.icarus-companion.companion-dashboard .presence-diamond {
+  --presence-size: min(66%, 199px); top: 46%;
+  border-width: 3px; box-shadow: 0 0 18px var(--presence-glow), inset 0 0 24px #159dff55;
+}
+.icarus-companion.companion-dashboard .companion-poster {
+  inset: 7% 0 auto; height: 77%; max-height: 77%;
+}
+.icarus-companion .presence-diamond[data-presence-state="preparing"] {
+  --presence-color: #b1f0ff; --presence-glow: #54caff;
+}
+.icarus-companion .presence-diamond[data-presence-state="listening"] {
+  --presence-color: #a6f5ff; --presence-glow: #37ccff;
+}
+.icarus-companion .presence-diamond[data-presence-state="thinking"] {
+  --presence-color: #79bfff; --presence-glow: #428cff;
+}
+.icarus-companion .presence-diamond[data-presence-state="speaking"] {
+  --presence-color: #bcf6ff; --presence-glow: #3abaff;
+}
+.icarus-companion .presence-diamond[data-presence-state="confirm"] {
+  --presence-color: #ffdf91; --presence-glow: #e5b64a;
+}
+.icarus-companion .presence-diamond[data-presence-state="error"] {
+  --presence-color: #ffb660; --presence-glow: #e98a32;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .presence-diamond[data-presence-state="preparing"] { animation: presence-expand .7s ease-out 1; }
+  .presence-diamond[data-presence-state="listening"] { animation: presence-breathe 1.5s ease-in-out infinite alternate; }
+  .presence-diamond[data-presence-state="thinking"] { animation: presence-turn 3s ease-in-out infinite alternate; }
+  .presence-diamond[data-presence-state="speaking"] { animation: presence-wave 1.1s ease-in-out infinite alternate; }
+  @keyframes presence-expand { from { transform: translate(-50%,-50%) rotate(45deg) scale(.86); } to { transform: translate(-50%,-50%) rotate(45deg); } }
+  @keyframes presence-breathe { to { transform: translate(-50%,-50%) rotate(45deg) scale(1.06); } }
+  @keyframes presence-turn { to { transform: translate(-50%,-50%) rotate(57deg); } }
+  @keyframes presence-wave { to { box-shadow: 0 0 17px var(--presence-glow), inset 0 0 20px var(--presence-glow); } }
+}
+@media(max-width:850px) {
+  .icarus-companion.companion-dashboard .presence-diamond { --presence-size: clamp(135px, 19svh, 190px); }
+  .icarus-companion:not(.companion-dashboard) .presence-diamond { --presence-size: 35px; left: 34px; }
+}
+@media(max-height:500px) and (min-width:851px) {
+  .icarus-companion:not(.companion-dashboard) .presence-diamond { --presence-size: 36px; }
+}
+@media(prefers-reduced-motion: reduce) { .presence-diamond { animation: none !important; } }
+@media(forced-colors: active) {
+  .presence-mark, .presence-diamond, .presence-diamond-inner {
+    border-color: CanvasText; box-shadow: none; background: transparent;
+  }
+}

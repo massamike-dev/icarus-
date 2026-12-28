@@ -2,9 +2,9 @@ name: ICARUS Web Build
 on:
   push:
     branches: [main, web-migration]
-    paths: ['web/**','tests/native-contract.test.mjs','native/android/app/src/main/java/com/icarusalmighty/app/**','native/android/scripts/local-runtime-contract.test.mjs','.github/workflows/web-build.yml']
+    paths: ['web/**','tests/native-contract.test.mjs','native/android/app/src/main/java/com/icarusalmighty/app/**','native/android/scripts/local-runtime-contract.test.mjs','.github/workflows/web-build.yml','render.yaml']
   pull_request:
-    paths: ['web/**','tests/native-contract.test.mjs','native/android/app/src/main/java/com/icarusalmighty/app/**','native/android/scripts/local-runtime-contract.test.mjs','.github/workflows/web-build.yml']
+    paths: ['web/**','tests/native-contract.test.mjs','native/android/app/src/main/java/com/icarusalmighty/app/**','native/android/scripts/local-runtime-contract.test.mjs','.github/workflows/web-build.yml','render.yaml']
 jobs:
   build:
     runs-on: ubuntu-latest

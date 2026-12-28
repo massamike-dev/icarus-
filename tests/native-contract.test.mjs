@@ -36,3 +36,15 @@ test('an older Android host can confirm its native link without enabling newer C
   assert.match(await executeProposal({action:'get_battery'},host),/Nothing was sent/);
   assert.equal(requests.filter(r=>r.action).length,0);
 });
+
+const source=path=>readFileSync(new URL(path,import.meta.url),'utf8');
+
+test('compact Android mark is scoped to the wake notification, HUD mark is static and peripheral',()=>{
+  const service=source('../native/android/app/src/main/java/com/icarusalmighty/app/WakeWordService.kt');
+  const icon=source('../native/android/app/src/main/res/drawable/ic_icarus_presence.xml');
+  assert.match(service,/\.setSmallIcon\(R\.drawable\.ic_icarus_presence\)/);
+  assert.match(icon,/M12,1 L23,12 L12,23 L1,12 Z/);
+  const hud=source('../native/android/xreal/src/main/java/com/icarusalmighty/xreal/hud/CinematicDrivingHudView.kt');
+  assert.match(hud,/path\.moveTo\(52f, 51f\)[\s\S]*?path\.lineTo\(69f, 68f\)[\s\S]*?path\.lineTo\(52f, 85f\)[\s\S]*?path\.lineTo\(35f, 68f\)/);
+  assert.match(hud,/clipOutRect\(470f, 340f, 1208f, 550f\)/);
+});

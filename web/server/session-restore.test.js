@@ -163,3 +163,18 @@ test('a delayed login cannot overwrite a newer sign-in', async t => {
   assert.ok(!app.find('nav'));
   assert.equal(app.requests.filter(r => r.path === '/api/me').length, 1);
 });
+
+
+test('ICARUS Core remains hidden until the current session is verified after an outage', async t => {
+  let attempts = 0;
+  const app = mount(t, () => ++attempts === 1 ? response(503) : verified);
+  await wait(() => app.find('[role=alert]'));
+  assert.equal(app.find('.icarus-companion, .presence-diamond'), null);
+  assert.equal(app.tokenNow(), 'saved');
+  app.find('button.primary').click();
+  await wait(() => app.find('.presence-diamond'));
+  assert.equal(app.w.document.querySelectorAll('.presence-diamond').length, 1);
+  assert.ok(app.find('.app-shell .presence-mark'));
+  assert.equal(app.tokenNow(), 'saved');
+  assert.ok(!app.native.includes('session_logout'));
+});

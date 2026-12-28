@@ -1,17 +1,15 @@
-import {createHash,createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
-import {hashPassword,verifyPassword} from './auth.js';
+import {createHash,createHmac,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {hashPassword,verifyPassword,issueToken,normalizeEmail,validEmail,validPassword} from './auth.js';
 import {generateRecoveryCode,normalizeRecoveryCode} from './recovery-words.js';
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const GENERIC_MESSAGE='If this account is eligible, a recovery code will be sent to its registered email.';
 const error=(message,status=400)=>Object.assign(new Error(message),{status});
-const validPassword=p=>typeof p==='string'&&p.length>=10&&p.length<=1024;
 const TTL=5*60_000,WINDOW=15*60_000;
-const emailOf=value=>typeof value==='string'?value.trim().toLowerCase().slice(0,320):'';
-const validEmail=email=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const emailOf=value=>{const email=normalizeEmail(value);return email.length<=254?email:'';};
 const validId=id=>typeof id==='string'&&/^[a-f0-9]{32}$/.test(id);
 const equal=(a,b)=>{const x=Buffer.from(a||'','hex'),y=Buffer.from(b||'','hex');return x.length===32&&y.length===32&&timingSafeEqual(x,y)};
 
-export function createRecovery({store,env,privateTest,fetchImpl,authenticated,secret,now=Date.now}) {
+export function createRecovery({store,env,privateTest,fetchImpl,authenticated,secret,safeUser=user=>({id:user.id,email:user.email,name:user.name}),now=Date.now}) {
   let origin='';
   try { const url=new URL(env.ICARUS_RECOVERY_ORIGIN); if(url.origin===env.ICARUS_RECOVERY_ORIGIN&&url.protocol==='https:')origin=url.origin; } catch {}
   const sender=String(env.ICARUS_RECOVERY_FROM||'');
@@ -60,7 +58,47 @@ export function createRecovery({store,env,privateTest,fetchImpl,authenticated,se
     if(!ok){storedLimit(data,budget,5);return false;}
     delete user.recoveryChallenge;return true;
   }
+  const registrationHash=(email,id,code)=>createHmac('sha256',key).update(JSON.stringify(['icarus-registration-v1',email,id,code])).digest('hex');
+  async function register(req,res,path,{json,body}){
+    if(privateTest){json(res,403,{error:'registration_disabled'});return;}
+    if(!enabled){json(res,503,{error:'registration_unavailable'});return;}
+    if(req.method!=='POST'){json(res,405,{error:'method_not_allowed'});return;}
+    if(req.headers.origin!==origin){json(res,403,{error:'origin_not_allowed'});return;}
+    if(limited(`ip:${digest(String(req.socket?.remoteAddress||'unknown'))}`,40)){json(res,429,{error:'try_again_later'});return;}
+    const input=await body(req),email=emailOf(input?.email);
+    if(!validEmail(email))throw error('valid_email_required');
+    const emailKey=digest(email);
+    if(path==='/api/auth/register'){
+      const id=randomBytes(16).toString('hex');let delivery;
+      await store.update(data=>{
+        const pending=data.pendingRegistrations=(data.pendingRegistrations||[]).filter(c=>c.expiresAt>now());
+        if(storedLimit(data,`email:${emailKey}`,3)||exhausted(data,`register-fail:${emailKey}`,5)||data.users.some(u=>u.email===email))return;
+        if(pending.some(c=>c.emailKey===emailKey&&now()-c.sentAt<60_000)||!mailBudget(data))return;
+        const code=generateRecoveryCode();
+        data.pendingRegistrations=pending.filter(c=>c.emailKey!==emailKey);
+        data.pendingRegistrations.push({emailKey,id,hash:registrationHash(email,id,code),sentAt:now(),expiresAt:now()+TTL});
+        delivery={email,subject:'Verify your ICARUS account email',text:`Your ICARUS registration code is:\n\n${code}\n\nEnter both words on the registration page you opened at ${origin}. It expires in 5 minutes. Never share the code. If you did not request this, ignore this email.`};
+      });
+      dispatch(delivery);json(res,202,{ok:true,challengeId:id,message:'If registration is available for this email, a verification code will be sent.'});return;
+    }
+    if(!validPassword(input?.password))throw error('password_must_be_10_to_1024_characters');
+    const name=typeof input.name==='string'?input.name.trim().slice(0,80):'';
+    if(!name)throw error('name_required');
+    const user=await store.update(data=>{
+      const pending=data.pendingRegistrations=(data.pendingRegistrations||[]).filter(c=>c.expiresAt>now());
+      const budget=`register-fail:${emailKey}`,challenge=pending.find(c=>c.emailKey===emailKey),code=normalizeRecoveryCode(input.code);
+      if(exhausted(data,budget,5)||!challenge||!validId(input.challengeId)||challenge.id!==input.challengeId||!code||!equal(challenge.hash,registrationHash(email,challenge.id,code))||data.users.some(u=>u.email===email)){
+        storedLimit(data,budget,5);return null;
+      }
+      const date=new Date(now()).toISOString();
+      const created={id:randomUUID(),email,name,passwordHash:hashPassword(input.password),createdAt:date,recoveryEmailVerifiedAt:date,recoveryEmailVerifiedFor:email};
+      data.users.push(created);data.pendingRegistrations=pending.filter(c=>c!==challenge);return created;
+    });
+    if(!user)throw error('invalid_or_expired_code');
+    json(res,201,{token:issueToken(user.id,secret||key,now()),user:safeUser(user)});
+  }
   async function handle(req,res,path,{json,body}){
+    if(path==='/api/auth/register'||path==='/api/auth/verify-registration'){await register(req,res,path,{json,body});return true;}
     const paths=['/api/auth/forgot-password','/api/auth/verify-recovery-code','/api/auth/reset-password','/api/auth/change-password','/api/auth/recovery-email','/api/auth/verify-recovery-email'];
     if(!paths.includes(path))return false;
     const enrollment=path.endsWith('/recovery-email')||path.endsWith('/verify-recovery-email');
@@ -125,5 +163,6 @@ export function createRecovery({store,env,privateTest,fetchImpl,authenticated,se
     }
     json(res,200,{ok:true,message:'Password updated. Sign in again on each device.'});return true;
   }
-  return {enabled,changeEnabled:!privateTest&&!!origin,handle};
+  const onOrigin=req=>Boolean(origin&&req.headers.host===new URL(origin).host);
+  return {enabled,origin,changeEnabled:!privateTest&&!!origin,availableOn:req=>enabled&&onOrigin(req),changeAvailableOn:req=>!privateTest&&onOrigin(req),handle};
 }
