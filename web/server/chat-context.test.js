@@ -165,3 +165,65 @@ test('history refresh after a lost response does not duplicate the retried turn 
     assert.equal(app.w.document.querySelectorAll('.messages article.assistant').length,1);
   }finally{app.dom.window.close()}
 });
+
+test('a proposed action focuses its review heading without dispatching to Android',async()=>{
+  const app=await mount();
+  try {
+    await waitFor(()=>app.w.document.body.textContent.includes('Phone actions are connected'));
+    await app.draft('Check battery');app.w.document.querySelector('textarea').focus();app.send();
+    await waitFor(()=>app.button('Confirm action'));
+    const heading=app.w.document.getElementById('action-review');
+    await waitFor(()=>app.w.document.activeElement===heading);
+    assert.equal(heading.getAttribute('tabindex'),'-1');
+    assert.equal(app.w.document.getElementById(heading.getAttribute('aria-describedby')).textContent,'Nothing has been executed. Android may require permission or an unlocked phone.');
+    assert.equal(app.w.document.querySelector('textarea').disabled,true);
+    assert.equal(app.deviceRequests.filter(p=>p.action==='get_battery').length,0);
+  }finally{app.dom.window.close()}
+});
+
+test('a delayed proposal preserves focus moved away from the composer',async()=>{
+  let release;
+  const app=await mount({fetchChat:async url=>{if(url==='/api/chat')await new Promise(r=>release=r)}});
+  try {
+    await app.draft('Check battery');app.w.document.querySelector('textarea').focus();app.send();
+    await waitFor(()=>release);
+    const outside=app.w.document.querySelector('nav button');outside.focus();release();
+    await waitFor(()=>app.button('Confirm action'));await delay(30);
+    assert.equal(app.w.document.activeElement,outside);
+    assert.equal(app.deviceRequests.filter(p=>p.action==='get_battery').length,0);
+  }finally{app.dom.window.close()}
+});
+
+for(const action of ['Cancel action','Confirm action']){
+  for(const saveFails of [false,true]){
+    test(`${action} restores composer focus after ${saveFails?'failed':'successful'} report persistence`,async()=>{
+      let release;
+      const app=await mount({fetchChat:async url=>{if(url.startsWith('/api/actions/')){await new Promise(r=>release=r);return {ok:!saveFails,json:async()=>({ok:!saveFails})}}}});
+      try {
+        await waitFor(()=>app.w.document.body.textContent.includes('Phone actions are connected'));
+        await app.draft('Check battery');app.send();await waitFor(()=>app.button(action));
+        app.button(action).focus();await app.click(action);await waitFor(()=>release);
+        const composer=app.w.document.querySelector('textarea');
+        assert.equal(composer.disabled,true);
+        assert.notEqual(app.w.document.activeElement,composer);
+        release();await waitFor(()=>app.w.document.activeElement===composer);
+        assert.equal(composer.disabled,false);
+        assert.equal(app.deviceRequests.filter(p=>p.action==='get_battery').length,action==='Confirm action'?1:0);
+        assert.equal(Boolean(app.button('Retry saving result')),saveFails);
+      }finally{app.dom.window.close()}
+    });
+  }
+}
+
+test('action completion preserves focus moved elsewhere while saving the report',async()=>{
+  let release;
+  const app=await mount({fetchChat:async url=>{if(url.startsWith('/api/actions/'))await new Promise(r=>release=r)}});
+  try {
+    await app.draft('Check battery');app.send();await waitFor(()=>app.button('Cancel action'));
+    app.button('Cancel action').focus();await app.click('Cancel action');await waitFor(()=>release);
+    const outside=app.w.document.querySelector('nav button');outside.focus();release();
+    await waitFor(()=>!app.w.document.querySelector('textarea').disabled);await delay(30);
+    assert.equal(app.w.document.activeElement,outside);
+    assert.equal(app.deviceRequests.filter(p=>p.action==='get_battery').length,0);
+  }finally{app.dom.window.close()}
+});
