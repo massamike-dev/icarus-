@@ -14,10 +14,24 @@ export function Chat({initialDraft='',onDraftChange}){
   const [search,setSearch]=useState(false),[canSearch,setCanSearch]=useState(false),[native,setNative]=useState(false);
   const [pending,setPending]=useState(null),[deleteId,setDeleteId]=useState(null),[unsavedResults,setUnsavedResults]=useState([]);
   const [historyQuery,setHistoryQuery]=useState('');
-  const historyField=useRef(null),composerField=useRef(null);
+  const historyField=useRef(null),composerField=useRef(null),actionReview=useRef(null),actionHeading=useRef(null),focusAfterAction=useRef(false);
   const setDraft=text=>{setDraftText(text);onDraftChange?.(text);};
   const lock=useRef(false),actionLock=useRef(false),mounted=useRef(true),pendingRef=useRef(null),retryTurn=useRef(null),historyRequest=useRef(0),actionAbort=useRef(null),unsavedRef=useRef([]);
   const setProposal=value=>{pendingRef.current=value;setPending(value)};
+  useEffect(()=>{
+    if(!pending)return;
+    const active=document.activeElement;
+    // The composer is disabled during review; focus the question, never Confirm.
+    if(active===document.body||composerField.current?.form?.contains(active))actionHeading.current?.focus();
+  },[pending]);
+  useEffect(()=>{
+    if(busy||pending||!focusAfterAction.current)return;
+    focusAfterAction.current=false;
+    if(document.activeElement===document.body)composerField.current?.focus();
+  },[busy,pending]);
+  const rememberReviewFocus=()=>{
+    focusAfterAction.current=document.activeElement===document.body||Boolean(actionReview.current?.contains(document.activeElement));
+  };
   const loadHistory=async(refreshMessages=false,context=getChatContext())=>{
     const requestId=++historyRequest.current;
     try {
@@ -96,7 +110,7 @@ export function Chat({initialDraft='',onDraftChange}){
     }
   };
   const confirmAction=async()=>{
-    if(actionLock.current||!pending)return;actionLock.current=true;setBusy(true);animateCompanion('preparing');const proposal=pending,sessionToken=localStorage.getItem('icarus_token')||'';setProposal(null);
+    if(actionLock.current||!pending)return;rememberReviewFocus();actionLock.current=true;setBusy(true);animateCompanion('preparing');const proposal=pending,sessionToken=localStorage.getItem('icarus_token')||'';setProposal(null);
     const controller=new AbortController();actionAbort.current=controller;
     let result,status='reported';
     try {result=await executeProposal(proposal,window,10000,{signal:controller.signal});}
@@ -111,6 +125,7 @@ export function Chat({initialDraft='',onDraftChange}){
   };
   const cancelAction=async()=>{
     if(actionLock.current||!pending)return;
+    rememberReviewFocus();
     const proposal=pending,summary='Cancelled. Nothing was sent to Android.',sessionToken=localStorage.getItem('icarus_token')||'';
     actionLock.current=true;setBusy(true);animateCompanion('confirm',900);setProposal(null);setMessages(m=>[...m,{role:'assistant',content:summary}]);setNotice(summary);
     if(proposal.id&&!proposal.temporary)await saveResult({id:proposal.id,status:'cancelled',summary,conversationId,sessionToken});
@@ -135,7 +150,7 @@ export function Chat({initialDraft='',onDraftChange}){
       {messages.map((m,i)=><article className={m.role} key={i}><b>{m.role==='assistant'&&<PresenceMark/>}{m.role==='user'?'YOU':'ICARUS'}</b><p>{m.content}</p>{m.role==='assistant'&&<div className="message-tools"><button onClick={()=>copy(m.content)}>Copy</button><button disabled={busy||Boolean(pending)} onClick={()=>{const last=messages.slice(0,i).reverse().find(x=>x.role==='user');if(last){retryTurn.current=null;setDraft(last.content);setNotice('Review your draft and send it again if needed. No phone action has been repeated.')}}}>Retry</button></div>}{m.sources?.length>0&&<ul aria-label="Sources">{m.sources.filter(s=>/^https?:\/\//i.test(s.url)).map(s=><li key={s.url}><a href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a></li>)}</ul>}</article>)}
       {busy&&<p role="status">{actionLock.current?'Waiting for Android…':search?'Searching and preparing an answer…':'ICARUS is thinking…'}</p>}
     </div>
-    {pending&&<section className="settings-section" aria-labelledby="action-review"><h2 id="action-review">{actionRequest(pending).label}?</h2><p>Nothing has been executed. Android may require permission or an unlocked phone.</p><div className="settings-actions"><button className="secondary" disabled={busy} onClick={cancelAction}>Cancel action</button><button className="primary" disabled={busy||!native} onClick={confirmAction}>Confirm action</button></div></section>}
+    {pending&&<section ref={actionReview} className="settings-section" aria-labelledby="action-review"><h2 ref={actionHeading} id="action-review" tabIndex={-1} aria-describedby="action-review-help">{actionRequest(pending).label}?</h2><p id="action-review-help">Nothing has been executed. Android may require permission or an unlocked phone.</p><div className="settings-actions"><button className="secondary" disabled={busy} onClick={cancelAction}>Cancel action</button><button className="primary" disabled={busy||!native} onClick={confirmAction}>Confirm action</button></div></section>}
     {notice&&<p className="chat-notice" role="status">{notice}</p>}
     {unsavedResults.map(report=><section className="settings-section" key={report.id}><p>Unsaved device report for {report.conversationId===conversationId?'this conversation':'a previous conversation'}: {report.summary}</p><button className="secondary" disabled={busy} onClick={async()=>{if(actionLock.current)return;actionLock.current=true;setBusy(true);await saveResult(report);actionLock.current=false;if(mounted.current)setBusy(false)}}>Retry saving result</button></section>)}
     {deleteId&&<section className="settings-section"><h2>Delete this conversation?</h2><p>This removes its saved messages.</p><div className="settings-actions"><button className="secondary" disabled={busy} onClick={()=>setDeleteId(null)}>Keep conversation</button><button className="danger" disabled={busy} onClick={deleteChat}>Delete conversation</button></div></section>}
