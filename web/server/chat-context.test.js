@@ -227,3 +227,39 @@ test('action completion preserves focus moved elsewhere while saving the report'
     assert.equal(app.deviceRequests.filter(p=>p.action==='get_battery').length,0);
   }finally{app.dom.window.close()}
 });
+
+for(const action of ['Cancel action','Confirm action']){
+  test(`a stale history failure cannot replace the saved ${action} feedback`,async()=>{
+    let failOld,reads=0;
+    const app=await mount({fetchChat:async url=>{
+      if(url==='/api/conversations'&&++reads===1)await new Promise((resolve,reject)=>{failOld=()=>reject(Error('Delayed history failure'))});
+    }});
+    try{
+      await waitFor(()=>failOld&&app.w.document.body.textContent.includes('Phone actions are connected'));
+      await app.draft('Check battery');app.send();await waitFor(()=>app.button(action));
+      await waitFor(()=>reads>=2);
+      await app.click(action);
+      const expected=action==='Cancel action'?'Cancellation saved. Nothing was sent to Android.':'Device report saved. ICARUS has not independently verified the outcome.';
+      await waitFor(()=>app.w.document.querySelector('.chat-notice[role=status]')?.textContent===expected);
+      await waitFor(()=>reads>=3);
+      failOld();await delay(50);
+      assert.equal(app.w.document.querySelector('.chat-notice[role=status]').textContent,expected);
+      assert.equal(app.deviceRequests.filter(r=>r.action==='get_battery').length,action==='Cancel action'?0:1);
+      assert.equal(app.requests.filter(r=>r.url==='/api/actions/action-1/result').length,1);
+      assert.deepEqual(app.errors,[]);
+    }finally{app.dom.window.close();}
+  });
+}
+
+test('a current history failure remains announced without hiding the reviewed action',async()=>{
+  let reads=0;
+  const app=await mount({fetchChat:async url=>{if(url==='/api/conversations'&&++reads>1)throw Error('Current history failure')}});
+  try{
+    await waitFor(()=>reads===1&&app.w.document.body.textContent.includes('Phone actions are connected'));
+    await app.draft('Check battery');app.send();
+    await waitFor(()=>app.w.document.querySelector('.chat-notice[role=status]')?.textContent==='History is temporarily unavailable.');
+    assert.ok(app.button('Cancel action'));assert.ok(app.button('Confirm action'));
+    assert.equal(app.deviceRequests.filter(r=>r.action==='get_battery').length,0);
+    assert.deepEqual(app.errors,[]);
+  }finally{app.dom.window.close();}
+});
