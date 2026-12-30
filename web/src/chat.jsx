@@ -42,7 +42,10 @@ export function Chat({initialDraft='',onDraftChange}){
         const selected=r.conversations?.find(c=>c.id===context.conversationId);
         if(selected)setMessages(selected.messages||[]);
       }
-    }catch{if(mounted.current)setNotice('History is temporarily unavailable.');}
+    }catch{
+      // Superseded failures must not replace a newer cancellation or device report.
+      if(mounted.current&&requestId===historyRequest.current)setNotice('History is temporarily unavailable.');
+    }
   };
   useEffect(()=>{
     mounted.current=true;
