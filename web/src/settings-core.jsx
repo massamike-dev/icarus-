@@ -20,7 +20,7 @@ export function VoiceControls({user}) {
   const ownerDiagnostics = !isLocalMode() && user?.voiceDiagnostics === true;
   const [available,setAvailable]=useState(Boolean(getNativeTransport()));
   const [message,setMessage]=useState('');
-  const [busy,setBusy]=useState(false);
+  const [busy,setBusy]=useState(false),[stopping,setStopping]=useState(false);
   const [status,setStatus]=useState(null);
   const dialog=useRef(null), cancel=useRef(null), pending=useRef(null), timeout=useRef(null), pendingAction=useRef(null), active=useRef(false), statusRequest=useRef(0);
   useEffect(()=>{
@@ -37,7 +37,7 @@ export function VoiceControls({user}) {
       try {
         const value=typeof raw==='string'?JSON.parse(raw):raw;
         if(pending.current&&value?.requestId===pending.current) {
-          clearTimeout(timeout.current);pending.current=null;setBusy(false);
+          clearTimeout(timeout.current);pending.current=null;setBusy(false);setStopping(false);
           const success=value.ok===true&&!value.error;
           setMessage(success?(pendingAction.current==='start_voice_turn'?'Voice turn requested. Wait for ICARUS to acknowledge, then say your command.':'Request received by Android.'):(typeof value.message==='string'?value.message:'Android could not confirm the request. Check app permissions and the ICARUS notification before retrying.'));
           pendingAction.current=null;refreshStatus();
@@ -51,13 +51,17 @@ export function VoiceControls({user}) {
     return ()=>{active.current=false;statusRequest.current++;pending.current=null;clearInterval(timer);clearTimeout(timeout.current);removeResult();removeStatus();};
   },[]);
   const send=(action,args={})=>{
-    if(busy||pending.current)return;
+    // A stop must remain available while a previous request awaits acknowledgement.
+    const priorityStop=action==='stop_speaking'&&pendingAction.current!=='stop_speaking';
+    if((busy||pending.current)&&!priorityStop)return;
     const bridge=getNativeTransport();
     if(!bridge){setAvailable(false);setMessage('Open the installed Android app to use these controls.');return;}
+    // Supersede only the web acknowledgement; never retry the earlier native action.
+    clearTimeout(timeout.current);setStopping(action==='stop_speaking');
     const requestId=crypto.randomUUID();pending.current=requestId;pendingAction.current=action;setBusy(true);setMessage('Waiting for Android…');
-    timeout.current=setTimeout(()=>{pending.current=null;setBusy(false);setMessage('Android did not confirm the request. Check its notification, then try again.');},5000);
+    timeout.current=setTimeout(()=>{pending.current=null;setBusy(false);setStopping(false);setMessage('Android did not confirm the request. Check its notification, then try again.');},5000);
     try { bridge.postMessage(JSON.stringify({action,arguments:args,requestId})); }
-    catch {clearTimeout(timeout.current);pending.current=null;setBusy(false);setMessage('Android connection is unavailable. Reopen ICARUS and try again.');}
+    catch {clearTimeout(timeout.current);pending.current=null;setBusy(false);setStopping(false);setMessage('Android connection is unavailable. Reopen ICARUS and try again.');}
   };
   const check=async()=>{
     const revision=++statusRequest.current;
@@ -73,7 +77,7 @@ export function VoiceControls({user}) {
     <div className="settings-actions">
       <button className="secondary" disabled={!available||busy} onClick={()=>{dialog.current.showModal();cancel.current.focus();}}>Enable hands-free</button>
       <button className="secondary" disabled={!available||busy} onClick={()=>send('wake_word',{enabled:false})}>Stop listening</button>
-      <button className="secondary" disabled={!available||busy} onClick={()=>send('stop_speaking')}>Stop speaking</button>
+      <button className="secondary" disabled={!available||stopping} onClick={()=>send('stop_speaking')}>Stop speaking</button>
       <button className="secondary" disabled={!available||busy||status?.wakeWord?.talkNowSupported!==true} onClick={()=>send('start_voice_turn')}>Talk now</button>
       {ownerDiagnostics && <button className="secondary" disabled={!available||busy} onClick={check}>Check voice status</button>}
     </div>
