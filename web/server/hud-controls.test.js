@@ -331,3 +331,41 @@ test('logical display diagnostics never become a glasses-connection success clai
     assert.deepEqual(app.errors,[]);
   }finally{app.dom.window.close();}
 });
+
+
+test('Stop speaking interrupts a pending voice request and ignores its late acknowledgement',async()=>{
+  const app=await mount({reply:request=>['start_voice_turn','stop_speaking'].includes(request.action)?false:undefined});
+  try{
+    await app.click('Voice');await waitFor(()=>!app.button('Talk now').disabled);
+    await app.click('Talk now');
+    const start=app.requests.find(r=>r.action==='start_voice_turn');
+    assert.equal(app.button('Stop speaking').disabled,false);
+    app.button('Stop speaking').click();app.button('Stop speaking').click();await pause();
+    const stops=app.requests.filter(r=>r.action==='stop_speaking');assert.equal(stops.length,1);
+    assert.equal(app.button('Stop speaking').disabled,true);
+    app.deliver(start,{ok:true});await pause();
+    assert.match(app.w.document.querySelector('.voice-controls [role=status]').textContent,/Waiting for Android/);
+    assert.equal(app.button('Talk now').disabled,true);
+    app.deliver(stops[0],{ok:true});await waitFor(()=>!app.button('Talk now').disabled);
+    assert.match(app.w.document.querySelector('.voice-controls [role=status]').textContent,/Request received by Android/);
+    app.deliver(start,{ok:false,message:'Old start failed'});await pause();
+    assert.doesNotMatch(app.w.document.querySelector('.voice-controls [role=status]').textContent,/Old start failed/);
+    await pause(5100);
+    assert.match(app.w.document.querySelector('.voice-controls [role=status]').textContent,/Request received by Android/);
+    assert.equal(app.requests.filter(r=>r.action==='start_voice_turn').length,1);
+  }finally{app.dom.window.close();}
+});
+
+test('a rejected priority stop reports the failure and permits an explicit retry',async()=>{
+  const app=await mount({reply:request=>['start_voice_turn','stop_speaking'].includes(request.action)?false:undefined});
+  try{
+    await app.click('Voice');await waitFor(()=>!app.button('Talk now').disabled);await app.click('Talk now');
+    assert.equal(app.button('Stop speaking').disabled,false);await app.click('Stop speaking');
+    const stop=app.requests.find(r=>r.action==='stop_speaking');assert.ok(stop);
+    app.deliver(stop,{ok:false,message:'Stop unavailable'});
+    await waitFor(()=>!app.button('Stop speaking').disabled);
+    assert.match(app.w.document.querySelector('.voice-controls [role=status]').textContent,/Stop unavailable/);
+    assert.equal(app.requests.filter(r=>r.action==='stop_speaking').length,1);
+    await app.click('Stop speaking');assert.equal(app.requests.filter(r=>r.action==='stop_speaking').length,2);
+  }finally{app.dom.window.close();}
+});
